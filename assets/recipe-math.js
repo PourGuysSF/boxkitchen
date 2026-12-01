@@ -13,6 +13,8 @@
  * Slice 2: the units and the amount reader. Slice 3: lineCost().
  * Slice 4: conversionChange(), and measureOf() exported.
  * Slice 5a: recipeCost() - the text matching, the guards, the total and the yield.
+ * Slice 5b: recipeCost() grows - recipeConversions in; asPrice, ownConversions
+ *   and a portion costed through lineCost() out. No other export changed.
  */
 var RecipeMath = (function () {
   'use strict';
@@ -268,7 +270,7 @@ var RecipeMath = (function () {
   // The Menu Builder math contract, part 3. Every page that costs a recipe
   // calls this, so the text matching and the guards live here, once.
   //
-  //   recipeCost({ recipeId, text, links, prices, conversions, yield })
+  //   recipeCost({ recipeId, text, links, prices, conversions, yield, recipeConversions })
   //     recipeId     the recipe's id
   //     text         Recipes.ingredients, exactly as read
   //     links        recipe_lines rows (any recipes; only active rows with this
@@ -277,9 +279,13 @@ var RecipeMath = (function () {
   //                  active, name, guess?} } - name = the name the caller shows
   //     conversions  ingredient_conversions rows
   //     yield        the recipe_yields row, or null
+  //     recipeConversions  recipe_conversions rows (Slice 5b; only this
+  //                  recipeId's count). Stored with the OTHER measure on the
+  //                  from side and the yield's measure on the to side:
+  //                  "1 qt weighs 2.1 lb" = from_qty 2.1 lb, to_qty 1 qt.
   //
   //   -> { lines, orphans, total, complete, costed, skipped, notCosted, reasons,
-  //        soft, estimate, perYield, yieldUnit, portion }
+  //        soft, estimate, perYield, yieldUnit, portion, asPrice, ownConversions }
   //     lines     in text order: {header:true, text} or {text, occurrence, part,
   //               read, link, kind, cost, soft, was, now, conv}
   //     kind      'not linked' | 'skip' | 'recipe inside' | 'price retired'
@@ -289,8 +295,20 @@ var RecipeMath = (function () {
   //     soft      [{input:'estimated conversion'|'guessed price'|'estimated yield', text, name}]
   //     perYield  unrounded cost of ONE yield unit, or null with no yield -
   //               returned even when incomplete; hiding it is the page's rule
-  //     portion   null, or {qty, unit, cost, reason} - reason null | 'no yield'
-  //               | 'needs a conversion'
+  //     portion   null, or {qty, unit, cost, reason, conv, soft, was, now} -
+  //               reason null | 'no yield' | 'needs a conversion'
+  //               | 'conversion no longer matches'. Costed by lineCost(portion,
+  //               asPrice, the recipe conversion for its measure); conv = the
+  //               row used, only when it costs THROUGH one; soft is lineCost's
+  //               (['estimated conversion'] for an estimated row) and is not
+  //               added to the recipe's soft.
+  //     asPrice   {pack_qty: yield qty, pack_unit: yield unit, pack_price:
+  //               total}, or null with no yield - the recipe handed to
+  //               lineCost() like a price (rule 5). Present even when incomplete.
+  //     ownConversions  this recipe's rows, each {row, matches, was, now}:
+  //               matches is false when the row's to_unit no longer converts
+  //               to the yield unit, or there is no yield (the yield-changed
+  //               guard); was = the row's to_unit, now = the yield unit.
   function normName(x) { return String(x == null ? '' : x).toLowerCase().replace(/\s+/g, ' ').trim(); }
   function num(v) { return v === null || v === undefined || v === '' ? null : Number(v); }
   function recipeLines(text) {
@@ -324,7 +342,8 @@ var RecipeMath = (function () {
     var byKey = {};
     mine.forEach(function (k) { byKey[k.line_text + '\u0000' + Number(k.occurrence)] = k; });
     var out = { lines: [], orphans: [], total: 0, complete: false, costed: 0, skipped: 0, notCosted: 0,
-                reasons: {}, soft: [], estimate: false, perYield: null, yieldUnit: null, portion: null };
+                reasons: {}, soft: [], estimate: false, perYield: null, yieldUnit: null, portion: null,
+                asPrice: null, ownConversions: [] };
     var cur = {};
     recipeLines(o.text).forEach(function (l) {
       if (l.header) { out.lines.push({ header: true, text: l.text }); return; }
@@ -372,14 +391,25 @@ var RecipeMath = (function () {
       out.perYield = out.total / mk.qty;
       if (y.yield_estimate) out.soft.push({ input: 'estimated yield', text: null, name: null });
     }
+    if (mk) out.asPrice = { pack_qty: mk.qty, pack_unit: mk.unit, pack_price: out.total };
+    var own = (o.recipeConversions || []).filter(function (c) { return Number(c.recipe_id) === rid; });
+    own.forEach(function (c) {
+      out.ownConversions.push({ row: c, matches: !!mk && convert(1, c.to_unit, mk.unit) !== null,
+                                was: normaliseUnit(c.to_unit) || String(c.to_unit), now: mk ? mk.unit : null });
+    });
     var pt = y ? amountUnit(y.portion_qty, y.portion_unit) : null;
     if (pt) {
-      out.portion = { qty: pt.qty, unit: pt.unit, cost: null, reason: null };
+      out.portion = { qty: pt.qty, unit: pt.unit, cost: null, reason: null, conv: null, soft: [], was: null, now: null };
       if (!mk) out.portion.reason = 'no yield';
       else {
-        var inY = convert(pt.qty, pt.unit, mk.unit);
-        if (inY === null) out.portion.reason = 'needs a conversion';
-        else out.portion.cost = out.perYield * inY;
+        var pk = measureOf(pt.unit), rc = null, rcv = null;
+        own.forEach(function (c) { if (c.from_kind === pk) rc = c; });
+        if (rc) rcv = { from_kind: rc.from_kind, from_qty: Number(rc.from_qty), from_unit: rc.from_unit,
+                        to_qty: Number(rc.to_qty), to_unit: rc.to_unit, estimate: !!rc.estimate };
+        var pr = lineCost(pt.qty, pt.unit, out.asPrice, rcv);
+        out.portion.cost = pr.cost; out.portion.reason = pr.reason; out.portion.soft = pr.soft;
+        out.portion.was = pr.was; out.portion.now = pr.now;
+        if (rc && convert(1, pt.unit, mk.unit) === null && pr.reason !== 'needs a conversion') out.portion.conv = rc;
       }
     }
     out.estimate = out.soft.length > 0;
