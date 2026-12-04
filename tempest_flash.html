@@ -202,7 +202,7 @@ function goToday(){currentDate=new Date();updateDateDisplay();if(monthKey(curren
 /* ---- Render the day's entry rows ---- */
 function render(){
   var row=daysByDate[fmtDate(currentDate)]||{},pur=row.purchases||{};
-  var h='<div class="intro">Enter each vendor’s invoice total for this day, then food sales.</div>';
+  var h='<div class="intro">Enter each vendor’s invoice total for this day, then food sales and the DoorDash payout.</div>';
   var av=activeVendors();
   for(var i=0;i<av.length;i++){
     var v=av[i],amt=pur[v.id];
@@ -219,6 +219,13 @@ function render(){
        '<div class="vname">FOOD SALES</div>'+
        '<div class="money-wrap'+(sales!==''?' filled':'')+'"><span class="dollar">$</span>'+
          '<input class="money-input" id="foodSales" type="text" inputmode="decimal" autocomplete="off" value="'+esc(sales)+'" placeholder="0.00" oninput="onInput(this)">'+
+       '</div>'+
+     '</div>';
+  var dd=(row.doordash_sales==null||row.doordash_sales==='')?'':String(row.doordash_sales);
+  h+='<div class="flash-row sales">'+
+       '<div class="vname">DOORDASH PAYOUT</div>'+
+       '<div class="money-wrap'+(dd!==''?' filled':'')+'"><span class="dollar">$</span>'+
+         '<input class="money-input" id="ddSales" type="text" inputmode="decimal" autocomplete="off" value="'+esc(dd)+'" placeholder="0.00" oninput="onInput(this)">'+
        '</div>'+
      '</div>';
   document.getElementById('appBody').innerHTML=h;
@@ -238,9 +245,10 @@ function liveGrossToday(){
   for(var i=0;i<ins.length;i++)g+=num(ins[i].value);
   return g;
 }
-function liveSales(){var el=document.getElementById('foodSales');return el?num(el.value):0;}
+function liveSales(){var el=document.getElementById('foodSales'),dd=document.getElementById('ddSales');return (el?num(el.value):0)+(dd?num(dd.value):0);}
 
 function grossOf(row){var p=row&&row.purchases||{},g=0;for(var k in p)if(p.hasOwnProperty(k))g+=num(p[k]);return g;}
+function salesOf(row){return num(row&&row.food_sales)+num(row&&row.doordash_sales);}
 
 function recalc(){
   var gToday=liveGrossToday(),sToday=liveSales();
@@ -253,7 +261,7 @@ function recalc(){
     if(ds>cutoff)continue;
     if(ds===cutoff)continue; // use live values for the current day instead
     cumC+=grossOf(daysByDate[ds]);
-    cumS+=num(daysByDate[ds].food_sales);
+    cumS+=salesOf(daysByDate[ds]);
   }
   cumC+=gToday;cumS+=sToday;
   document.getElementById('sRun').textContent=cumS>0?pct(cumC/cumS):'—';
@@ -266,6 +274,7 @@ function saveDay(){
   var purchases={},ins=document.querySelectorAll('.money-input[data-vid]');
   for(var i=0;i<ins.length;i++){var vid=ins[i].getAttribute('data-vid'),val=ins[i].value.trim();if(val!=='')purchases[vid]=num(val);}
   var salesEl=document.getElementById('foodSales'),foodSales=(salesEl&&salesEl.value.trim()!=='')?num(salesEl.value):null;
+  var ddEl=document.getElementById('ddSales'),ddSales=(ddEl&&ddEl.value.trim()!=='')?num(ddEl.value):null;
   var enteredBy=document.getElementById('enteredBy').value.trim()||null;
   var dateStr=fmtDate(currentDate),existing=daysByDate[dateStr];
   // Preserve amounts for vendors NOT rendered on this screen (e.g. retired vendors
@@ -274,7 +283,7 @@ function saveDay(){
   var prev=(existing&&existing.purchases)||{},shown={};
   for(var i=0;i<ins.length;i++)shown[ins[i].getAttribute('data-vid')]=true;
   for(var k in prev)if(!shown[k])purchases[k]=prev[k];
-  var payload={purchases:purchases,food_sales:foodSales,entered_by:enteredBy};
+  var payload={purchases:purchases,food_sales:foodSales,doordash_sales:ddSales,entered_by:enteredBy};
   var btn=document.getElementById('saveBtn');btn.disabled=true;
   function done(r){
     btn.disabled=false;
@@ -335,14 +344,14 @@ function loadYear(cb){
 }
 function renderYTD(){
   var mnFull=['January','February','March','April','May','June','July','August','September','October','November','December'],i,y=currentDate.getFullYear();
-  var months={},vtot={},totP=0,totS=0,daysWithSales=0;
+  var months={},vtot={},totP=0,totS=0,totF=0,totDD=0,daysWithSales=0;
   for(i=0;i<vendors.length;i++)vtot[vendors[i].id]={sum:0,deliv:0};
   for(var k=0;k<yearDays.length;k++){
     var row=yearDays[k],pur=row.purchases||{},g=0,vid,a;
     for(vid in pur){if(!pur.hasOwnProperty(vid))continue;a=num(pur[vid]);g+=a;if(a>0){if(!vtot[vid])vtot[vid]={sum:0,deliv:0};vtot[vid].sum+=a;vtot[vid].deliv++;}}
-    var s=num(row.food_sales),mo=parseInt(row.report_date.slice(5,7),10)-1;
-    if(!months[mo])months[mo]={p:0,s:0};months[mo].p+=g;months[mo].s+=s;
-    totP+=g;totS+=s;if(s>0)daysWithSales++;
+    var f=num(row.food_sales),dd=num(row.doordash_sales),s=f+dd,mo=parseInt(row.report_date.slice(5,7),10)-1;
+    if(!months[mo])months[mo]={p:0,s:0,f:0,dd:0};months[mo].p+=g;months[mo].s+=s;months[mo].f+=f;months[mo].dd+=dd;
+    totP+=g;totS+=s;totF+=f;totDD+=dd;if(s>0)daysWithSales++;
   }
   var moKeys=[];for(var mk in months)if(months.hasOwnProperty(mk))moKeys.push(parseInt(mk,10));moKeys.sort(function(a,b){return a-b;});
   var nMonths=moKeys.length,body=document.getElementById('reportBody');
@@ -357,9 +366,9 @@ function renderYTD(){
     '<div class="stat"><div class="stat-label">Avg Mo. Purch</div><div class="stat-val">'+money0(totP/nMonths)+'</div></div>'+
     '<div class="stat"><div class="stat-label">Avg Daily Sales</div><div class="stat-val">'+(daysWithSales>0?money0(totS/daysWithSales):'—')+'</div></div>'+
     '</div>';
-  h+='<div class="rsection"><div class="rsection-title">By month</div><div class="rscroll"><table class="rtable"><thead><tr><th class="l">Month</th><th>Purchases</th><th>Food Sales</th><th>Food Cost %</th></tr></thead><tbody>';
-  for(i=0;i<moKeys.length;i++){var mo=moKeys[i],m=months[mo];h+='<tr><td class="l">'+mnFull[mo]+'</td><td>'+money0(m.p)+'</td><td>'+money0(m.s)+'</td><td>'+(m.s>0?pct(m.p/m.s):'—')+'</td></tr>';}
-  h+='<tr class="total"><td class="l">YTD</td><td>'+money0(totP)+'</td><td>'+money0(totS)+'</td><td>'+(totS>0?pct(totP/totS):'—')+'</td></tr></tbody></table></div></div>';
+  h+='<div class="rsection"><div class="rsection-title">By month</div><div class="rscroll"><table class="rtable"><thead><tr><th class="l">Month</th><th>Purchases</th><th>Food Sales</th><th>DoorDash</th><th>Food Cost %</th></tr></thead><tbody>';
+  for(i=0;i<moKeys.length;i++){var mo=moKeys[i],m=months[mo];h+='<tr><td class="l">'+mnFull[mo]+'</td><td>'+money0(m.p)+'</td><td>'+money0(m.f)+'</td><td>'+money0(m.dd)+'</td><td>'+(m.s>0?pct(m.p/m.s):'—')+'</td></tr>';}
+  h+='<tr class="total"><td class="l">YTD</td><td>'+money0(totP)+'</td><td>'+money0(totF)+'</td><td>'+money0(totDD)+'</td><td>'+(totS>0?pct(totP/totS):'—')+'</td></tr></tbody></table></div></div>';
   var shown=[];for(i=0;i<vendors.length;i++){if(vendors[i].active||(vtot[vendors[i].id]&&vtot[vendors[i].id].sum>0))shown.push(vendors[i]);}
   h+='<div class="rsection"><div class="rsection-title">Vendor spend — year to date</div><div class="rscroll"><table class="rtable"><thead><tr><th class="l">Vendor</th><th>Total Spend</th><th>% of Purch</th><th>Deliveries</th><th>Avg Delivery</th></tr></thead><tbody>';
   for(i=0;i<shown.length;i++){var t=vtot[shown[i].id].sum,dv=vtot[shown[i].id].deliv;h+='<tr><td class="l">'+esc(shown[i].name)+(shown[i].active?'':' <span style="color:var(--grey)">(retired)</span>')+'</td><td>'+money0(t)+'</td><td>'+(totP>0?pct(t/totP):'—')+'</td><td>'+dv+'</td><td>'+(dv>0?money0(t/dv):'—')+'</td></tr>';}
@@ -369,17 +378,17 @@ function renderYTD(){
 function money0(v){return '$'+Math.round(Number(v)||0).toLocaleString('en-US');}
 function computeMonth(){
   var y=currentDate.getFullYear(),m=currentDate.getMonth(),N=new Date(y,m+1,0).getDate();
-  var days=[],cumC=0,cumS=0,vtot={},monthPurch=0,monthSales=0,i,d;
+  var days=[],cumC=0,cumS=0,vtot={},monthPurch=0,monthSales=0,monthFood=0,monthDD=0,i,d;
   for(i=0;i<vendors.length;i++)vtot[vendors[i].id]={sum:0,deliv:0};
   for(d=1;d<=N;d++){
     var ds=y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
     var row=daysByDate[ds]||{},pur=row.purchases||{},gross=0;
     for(i=0;i<vendors.length;i++){var vid=vendors[i].id,a=num(pur[vid]);gross+=a;if(a>0){vtot[vid].sum+=a;vtot[vid].deliv++;}}
-    var sales=num(row.food_sales);
-    cumC+=gross;cumS+=sales;monthPurch+=gross;monthSales+=sales;
-    days.push({d:d,pur:pur,gross:gross,sales:sales,cumC:cumC,cumS:cumS});
+    var food=num(row.food_sales),dd=num(row.doordash_sales),sales=food+dd;
+    cumC+=gross;cumS+=sales;monthPurch+=gross;monthSales+=sales;monthFood+=food;monthDD+=dd;
+    days.push({d:d,pur:pur,gross:gross,food:food,dd:dd,sales:sales,cumC:cumC,cumS:cumS});
   }
-  return {y:y,m:m,N:N,days:days,vtot:vtot,monthPurch:monthPurch,monthSales:monthSales};
+  return {y:y,m:m,N:N,days:days,vtot:vtot,monthPurch:monthPurch,monthSales:monthSales,monthFood:monthFood,monthDD:monthDD};
 }
 function renderReport(){
   var mm=computeMonth(),i,d;
@@ -387,7 +396,7 @@ function renderReport(){
   var shown=[];for(i=0;i<vendors.length;i++){if(vendors[i].active||(mm.vtot[vendors[i].id]&&mm.vtot[vendors[i].id].sum>0))shown.push(vendors[i]);}
   var h='<div class="rmonth-kpi">'+
     '<div class="stat"><div class="stat-label">Purchases</div><div class="stat-val">'+money0(mm.monthPurch)+'</div></div>'+
-    '<div class="stat"><div class="stat-label">Food Sales</div><div class="stat-val">'+money0(mm.monthSales)+'</div></div>'+
+    '<div class="stat"><div class="stat-label">Sales (incl. DoorDash)</div><div class="stat-val">'+money0(mm.monthSales)+'</div></div>'+
     '<div class="stat"><div class="stat-label">Food Cost %</div><div class="stat-val run">'+(mm.monthSales>0?pct(mm.monthPurch/mm.monthSales):'—')+'</div></div>'+
     '</div>';
   if(mm.monthPurch===0&&mm.monthSales===0){
@@ -396,30 +405,30 @@ function renderReport(){
   // Daily detail (full per-vendor grid)
   h+='<div class="rsection"><div class="rsection-title">Daily detail</div><div class="rscroll"><table class="rtable"><thead><tr><th class="l">Date</th>';
   for(i=0;i<shown.length;i++)h+='<th>'+esc(shown[i].name)+'</th>';
-  h+='<th>Gross</th><th>Sales</th><th>Cum Cost</th><th>Cum Sales</th><th>Daily%</th><th>Run%</th></tr></thead><tbody>';
+  h+='<th>Gross</th><th>Food Sales</th><th>DoorDash</th><th>Cum Cost</th><th>Cum Sales</th><th>Daily%</th><th>Run%</th></tr></thead><tbody>';
   for(d=0;d<mm.days.length;d++){
     var day=mm.days[d];
     h+='<tr><td class="l">'+(mm.m+1)+'/'+day.d+'</td>';
     for(i=0;i<shown.length;i++){var a=num(day.pur[shown[i].id]);h+='<td>'+(a>0?money0(a):'')+'</td>';}
-    h+='<td>'+(day.gross>0?money0(day.gross):'')+'</td><td>'+(day.sales>0?money0(day.sales):'')+'</td>'+
+    h+='<td>'+(day.gross>0?money0(day.gross):'')+'</td><td>'+(day.food>0?money0(day.food):'')+'</td><td>'+(day.dd>0?money0(day.dd):'')+'</td>'+
        '<td>'+(day.cumC>0?money0(day.cumC):'')+'</td><td>'+(day.cumS>0?money0(day.cumS):'')+'</td>'+
        '<td>'+(day.sales>0?pct(day.gross/day.sales):'')+'</td><td>'+(day.cumS>0?pct(day.cumC/day.cumS):'')+'</td></tr>';
   }
   h+='<tr class="total"><td class="l">TOTAL</td>';
   for(i=0;i<shown.length;i++){var vs=mm.vtot[shown[i].id].sum;h+='<td>'+(vs>0?money0(vs):'')+'</td>';}
-  h+='<td>'+money0(mm.monthPurch)+'</td><td>'+money0(mm.monthSales)+'</td><td></td><td></td><td></td><td>'+(mm.monthSales>0?pct(mm.monthPurch/mm.monthSales):'—')+'</td></tr>';
+  h+='<td>'+money0(mm.monthPurch)+'</td><td>'+money0(mm.monthFood)+'</td><td>'+money0(mm.monthDD)+'</td><td></td><td></td><td></td><td>'+(mm.monthSales>0?pct(mm.monthPurch/mm.monthSales):'—')+'</td></tr>';
   h+='</tbody></table></div></div>';
   // Weekly period summary
-  h+='<div class="rsection"><div class="rsection-title">Weekly period summary</div><div class="rscroll"><table class="rtable"><thead><tr><th class="l">Wk</th><th class="l">Dates</th><th>Purchases</th><th>Sales</th><th>Cost%</th><th>Avg Day Purch</th><th>Avg Day Sales</th><th class="l">Top Vendor</th><th>Top $</th></tr></thead><tbody>';
+  h+='<div class="rsection"><div class="rsection-title">Weekly period summary</div><div class="rscroll"><table class="rtable"><thead><tr><th class="l">Wk</th><th class="l">Dates</th><th>Purchases</th><th>Food Sales</th><th>DoorDash</th><th>Cost%</th><th>Avg Day Purch</th><th>Avg Day Sales</th><th class="l">Top Vendor</th><th>Top $</th></tr></thead><tbody>';
   var periods=[[1,7],[8,14],[15,21],[22,28],[29,mm.N]],pi,md=String(mm.m+1).padStart(2,'0');
   for(pi=0;pi<periods.length;pi++){
     var a=periods[pi][0],b=Math.min(periods[pi][1],mm.N);
     if(a>mm.N)continue;
-    var pPur=0,pSales=0,cnt=b-a+1,best='—',bestV=0,s;
-    for(d=a;d<=b;d++){pPur+=mm.days[d-1].gross;pSales+=mm.days[d-1].sales;}
+    var pPur=0,pSales=0,pFood=0,pDD=0,cnt=b-a+1,best='—',bestV=0,s;
+    for(d=a;d<=b;d++){pPur+=mm.days[d-1].gross;pSales+=mm.days[d-1].sales;pFood+=mm.days[d-1].food;pDD+=mm.days[d-1].dd;}
     for(i=0;i<shown.length;i++){s=0;for(d=a;d<=b;d++)s+=num(mm.days[d-1].pur[shown[i].id]);if(s>bestV){bestV=s;best=shown[i].name;}}
     h+='<tr><td class="l">'+(pi+1)+'</td><td class="l">'+md+'/'+String(a).padStart(2,'0')+'–'+md+'/'+String(b).padStart(2,'0')+'</td>'+
-       '<td>'+money0(pPur)+'</td><td>'+money0(pSales)+'</td><td>'+(pSales>0?pct(pPur/pSales):'—')+'</td>'+
+       '<td>'+money0(pPur)+'</td><td>'+money0(pFood)+'</td><td>'+money0(pDD)+'</td><td>'+(pSales>0?pct(pPur/pSales):'—')+'</td>'+
        '<td>'+money0(pPur/cnt)+'</td><td>'+money0(pSales/cnt)+'</td><td class="l">'+esc(best)+'</td><td>'+(bestV>0?money0(bestV):'—')+'</td></tr>';
   }
   h+='</tbody></table></div></div>';
@@ -493,32 +502,32 @@ function exportMonth(){
   var sl=shown.length,MONEY='$#,##0.00',PCT='0.0%',aoa=[],money=[],pcts=[],gi=1+sl;
   aoa.push(['DAILY FLASH FOOD COST REPORT — TEMPEST']);
   aoa.push([mn[mm.m]+' '+mm.y]);
-  var hdr=['DATE'];for(i=0;i<sl;i++)hdr.push(shown[i].name);hdr.push('GROSS COST','FOOD SALES','CUMUL COST','CUMUL SALES','DAILY %','RUNNING %');
+  var hdr=['DATE'];for(i=0;i<sl;i++)hdr.push(shown[i].name);hdr.push('GROSS COST','FOOD SALES','DOORDASH SALES','CUMUL COST','CUMUL SALES','DAILY %','RUNNING %');
   aoa.push(hdr);
   for(d=0;d<mm.days.length;d++){
     var day=mm.days[d],R=aoa.length,row=[(mm.m+1)+'/'+day.d];
     for(i=0;i<sl;i++){var a=num(day.pur[shown[i].id]);row.push(a>0?a:null);if(a>0)money.push([R,1+i]);}
-    row.push(day.gross||null,day.sales||null,day.cumC||null,day.cumS||null,day.sales>0?day.gross/day.sales:null,day.cumS>0?day.cumC/day.cumS:null);
-    if(day.gross)money.push([R,gi]);if(day.sales)money.push([R,gi+1]);if(day.cumC)money.push([R,gi+2]);if(day.cumS)money.push([R,gi+3]);
-    if(day.sales>0)pcts.push([R,gi+4]);if(day.cumS>0)pcts.push([R,gi+5]);
+    row.push(day.gross||null,day.food||null,day.dd||null,day.cumC||null,day.cumS||null,day.sales>0?day.gross/day.sales:null,day.cumS>0?day.cumC/day.cumS:null);
+    if(day.gross)money.push([R,gi]);if(day.food)money.push([R,gi+1]);if(day.dd)money.push([R,gi+2]);if(day.cumC)money.push([R,gi+3]);if(day.cumS)money.push([R,gi+4]);
+    if(day.sales>0)pcts.push([R,gi+5]);if(day.cumS>0)pcts.push([R,gi+6]);
     aoa.push(row);
   }
   var TR=aoa.length,trow=['TOTAL'];
   for(i=0;i<sl;i++){var vs=mm.vtot[shown[i].id].sum;trow.push(vs>0?vs:null);if(vs>0)money.push([TR,1+i]);}
-  trow.push(mm.monthPurch,mm.monthSales,null,null,null,mm.monthSales>0?mm.monthPurch/mm.monthSales:null);
-  money.push([TR,gi],[TR,gi+1]);if(mm.monthSales>0)pcts.push([TR,gi+5]);
+  trow.push(mm.monthPurch,mm.monthFood,mm.monthDD,null,null,null,mm.monthSales>0?mm.monthPurch/mm.monthSales:null);
+  money.push([TR,gi],[TR,gi+1],[TR,gi+2]);if(mm.monthSales>0)pcts.push([TR,gi+6]);
   aoa.push(trow);aoa.push([]);
   aoa.push(['WEEKLY PERIOD SUMMARY']);
-  aoa.push(['PERIOD','DATES','PURCHASES','FOOD SALES','FOOD COST %','AVG DAILY PURCH','AVG DAILY SALES','TOP VENDOR','TOP VENDOR $']);
+  aoa.push(['PERIOD','DATES','PURCHASES','FOOD SALES','DOORDASH SALES','FOOD COST %','AVG DAILY PURCH','AVG DAILY SALES','TOP VENDOR','TOP VENDOR $']);
   var periods=[[1,7],[8,14],[15,21],[22,28],[29,mm.N]],pi,md=String(mm.m+1).padStart(2,'0');
   for(pi=0;pi<periods.length;pi++){
     var a=periods[pi][0],b=Math.min(periods[pi][1],mm.N);if(a>mm.N)continue;
-    var pPur=0,pSales=0,cnt=b-a+1,best='N/A',bestV=0,s;
-    for(d=a;d<=b;d++){pPur+=mm.days[d-1].gross;pSales+=mm.days[d-1].sales;}
+    var pPur=0,pSales=0,pFood=0,pDD=0,cnt=b-a+1,best='N/A',bestV=0,s;
+    for(d=a;d<=b;d++){pPur+=mm.days[d-1].gross;pSales+=mm.days[d-1].sales;pFood+=mm.days[d-1].food;pDD+=mm.days[d-1].dd;}
     for(i=0;i<sl;i++){s=0;for(d=a;d<=b;d++)s+=num(mm.days[d-1].pur[shown[i].id]);if(s>bestV){bestV=s;best=shown[i].name;}}
     var WR=aoa.length;
-    aoa.push([pi+1,md+'/'+String(a).padStart(2,'0')+'-'+md+'/'+String(b).padStart(2,'0'),pPur,pSales,pSales>0?pPur/pSales:0,pPur/cnt,pSales/cnt,best,bestV]);
-    money.push([WR,2],[WR,3],[WR,5],[WR,6],[WR,8]);pcts.push([WR,4]);
+    aoa.push([pi+1,md+'/'+String(a).padStart(2,'0')+'-'+md+'/'+String(b).padStart(2,'0'),pPur,pFood,pDD,pSales>0?pPur/pSales:0,pPur/cnt,pSales/cnt,best,bestV]);
+    money.push([WR,2],[WR,3],[WR,4],[WR,6],[WR,7],[WR,9]);pcts.push([WR,5]);
   }
   aoa.push([]);
   aoa.push(['VENDOR SPEND BREAKDOWN']);
@@ -530,7 +539,7 @@ function exportMonth(){
   var ws=XLSX.utils.aoa_to_sheet(aoa),enc=XLSX.utils.encode_cell,c;
   for(i=0;i<money.length;i++){c=ws[enc({r:money[i][0],c:money[i][1]})];if(c&&c.t==='n')c.z=MONEY;}
   for(i=0;i<pcts.length;i++){c=ws[enc({r:pcts[i][0],c:pcts[i][1]})];if(c&&c.t==='n')c.z=PCT;}
-  var cols=[{wch:9}];for(i=0;i<sl;i++)cols.push({wch:11});for(i=0;i<6;i++)cols.push({wch:12});ws['!cols']=cols;
+  var cols=[{wch:9}];for(i=0;i<sl;i++)cols.push({wch:11});for(i=0;i<7;i++)cols.push({wch:12});ws['!cols']=cols;
   var wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,(mn[mm.m]+' '+mm.y).slice(0,31));
   XLSX.writeFile(wb,'Tempest_Flash_'+mn[mm.m]+'_'+mm.y+'.xlsx');
