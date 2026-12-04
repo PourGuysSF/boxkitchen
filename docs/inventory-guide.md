@@ -76,7 +76,7 @@ pack_qty, pack_unit, source, invoice_ref, effective_date`.
 > **The first count will be valued almost entirely blank** unless costing fills up first.
 > Counting needs no price; valuing does. This plan is built so the two never block each other.
 
-**Flash** (`flash_days`): `report_date, purchases, food_sales`, with `purchases` an object keyed
+**Flash** (`flash_days`): `report_date, purchases, food_sales, doordash_sales`, with `purchases` an object keyed
 by Flash vendor id. July, August and September are complete; October is in progress.
 `flash_vendors` has **9** vendors, and five have no order-guide vendor of the same name —
 PANORAMA, OSPREY, PEACH FARM, CHALLENGE, ARAMARK. (CHALLENGE may be the guide's "Dairy".) Stock
@@ -477,7 +477,7 @@ after close does not move the closed month.
 For any closed month whose previous month is also closed:
 
 - Opening value (last month's close), purchases and food sales for the month (summed from
-  `flash_days`), closing value, and the result — beside Flash's own purchases ÷ sales, so the
+  `flash_days`; food sales = `food_sales + doordash_sales`), closing value, and the result — beside Flash's own purchases ÷ sales, so the
   difference is visible.
 - **Marked incomplete** when either count has unvalued items, with how many. Never shown
   without that mark when it applies.
