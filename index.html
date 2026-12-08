@@ -457,17 +457,18 @@
   // what's the month-to-date food cost? Daily food cost % is deliberately NOT shown --
   // purchases land on delivery days, so a single day swings 3%-73% and means nothing.
   // MTD is the stable number and matches the Flash page's own "Running" figure.
+  // MTD sales = food sales + the DoorDash payout, same as the Flash page.
   // "Posted" = food sales entered, same rule as that page (if(s>0)daysWithSales++).
   function money0(v){return '$'+Math.round(Number(v)||0).toLocaleString('en-US');}
   function pct1(n){return (Number(n)*100).toFixed(1)+'%';}
   function amt(v){var n=parseFloat(String(v).replace(/[^0-9.\-]/g,''));return isNaN(n)?0:n;}
   var monthStart=todayStr.slice(0,8)+'01';
-  api('GET','flash_days','location=eq.Tempest&report_date=gte.'+monthStart+'&report_date=lte.'+todayStr+'&select=report_date,purchases,food_sales',null,function(r){
+  api('GET','flash_days','location=eq.Tempest&report_date=gte.'+monthStart+'&report_date=lte.'+todayStr+'&select=report_date,purchases,food_sales,doordash_sales',null,function(r){
     var mtdP=0,mtdS=0,todayRow=null,todayGross=0,i,k;
     for(i=0;i<r.length;i++){
       var row=r[i],p=row.purchases||{},g=0;
       for(k in p)if(p.hasOwnProperty(k))g+=amt(p[k]);
-      mtdP+=g;mtdS+=amt(row.food_sales);
+      mtdP+=g;mtdS+=amt(row.food_sales)+amt(row.doordash_sales);
       if(row.report_date===todayStr){todayRow=row;todayGross=g;}
     }
     var mtd=mtdS>0?' \u00b7 MTD <b>'+pct1(mtdP/mtdS)+'</b>':'';

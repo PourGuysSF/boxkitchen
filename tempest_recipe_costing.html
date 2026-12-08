@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=Playfair+Display:wght@700;900&display=swap">
 <link rel="stylesheet" href="assets/kitchen.css?v=2026-09-19">
-<script src="assets/recipe-math.js?v=3"></script>
+<script src="assets/recipe-math.js?v=5"></script>
 <style>
   /* Recipe Costing (B4.3, docs/recipe-costing.md) — page-level rules only.
      Every component lives in assets/kitchen.css. Unlinked until Slice 7. */
@@ -102,6 +102,40 @@
   .lk-old-btn{display:block;width:100%;min-height:44px;margin-bottom:6px;text-align:left;
               text-transform:none;letter-spacing:0;font-family:var(--font);font-size:0.85rem;
               color:var(--ink);border-color:var(--ink)}
+
+  /* Slice 5a — used by: makesHtml(), totalHtml(), renderList(). Makes/Portion
+     under the title; the recipe's total under its lines. The money is ink and
+     heavy; "not costed" keeps the highlighter; complete is never green. */
+  .rc-makes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:0 20px 10px;font-size:0.85rem;color:var(--ink)}
+  .rc-makes .rc-unset{color:var(--grey)}
+  .rc-makes .link-btn{min-height:44px;color:var(--ink);border-color:var(--edge)}
+  .rc-total{margin:14px 20px 4px;padding:12px 14px;border:2px solid var(--ink);border-radius:8px;font-size:0.85rem;color:var(--ink)}
+  .rc-total.so-far{border-style:dashed;border-width:1px;border-color:var(--edge)}
+  .rc-total-main{font-size:1.05rem;font-weight:700;font-variant-numeric:tabular-nums}
+  .rc-total-per{margin-top:4px;font-weight:700;font-variant-numeric:tabular-nums}
+  .rc-total-note{margin-top:6px;color:var(--grey)}
+  .rc-total-why{margin-top:6px}
+  .ing-per{font-size:0.78rem;font-weight:700;color:var(--ink);margin-top:2px;font-variant-numeric:tabular-nums}
+  /* #yieldModal — used by: openYield(). Inputs reuse .lk-qty/.lk-unit (16px,
+     qualified); the estimate row reuses .cv-est, its label re-qualified here. */
+  #yieldModal .modal{max-width:440px}
+  #yieldModal label.ym-est-row,.ym-est-row{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:12px;cursor:pointer;
+     font-family:var(--font);font-size:0.9rem;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0;margin-bottom:0}
+  .ym-msg{margin-top:12px;font-size:0.85rem;font-weight:600;color:var(--ink);min-height:1.2em}
+
+  /* Slice 5b — used by: rconvHtml() (.rc-rconvs, .rc-rconv, .rc-rconv-btn), totalHtml()
+     (.rc-portion) and openRecipeConv() (#rconvModal). A recipe's own
+     conversion, measured as made. Inputs reuse .lk-qty/.lk-unit/.cv-note/.cv-est
+     (16px, qualified); the estimate row is re-qualified for this modal. */
+  .rc-rconvs{padding:0 20px 10px;font-size:0.85rem;color:var(--ink)}
+  .rc-rconv{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+  .rc-rconvs .link-btn,.rc-portion .link-btn{min-height:44px;color:var(--ink);border-color:var(--edge)}
+  .rc-portion{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:6px;color:var(--grey)}
+  #rconvModal .modal{max-width:440px;max-height:88vh}
+  #rconvModal .modal h3{margin-bottom:4px;overflow-wrap:anywhere}
+  #rconvModal label.cv-est-row,#rconvModal .cv-est-row{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:12px;cursor:pointer;
+     font-size:0.9rem;color:var(--ink);font-family:var(--font);font-weight:400;text-transform:none;letter-spacing:0;margin-bottom:0}
+  .ym-note{margin-top:8px;font-size:0.85rem;color:var(--ink)}
 
   /* Slice 4 — conversions. used by: stateHtml() (.rc-conv, .rc-conv-btn) and
      openConv() (#convModal, .cv-*). A conversion is "how much of what you buy
@@ -243,6 +277,68 @@
   </div>
 </div>
 
+<!-- Slice 5a: Makes and Portion for one recipe. Never stacked on another modal. -->
+<div class="modal-bg" id="yieldModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ymTitle">
+    <h3 id="ymTitle">Makes and portion</h3>
+    <div class="msub" id="ymSub"></div>
+    <div class="nb-label">Makes</div>
+    <div class="lk-fields">
+      <input class="lk-qty" id="ymQty" type="text" inputmode="decimal" placeholder="Amount" autocomplete="off" oninput="showYieldState()">
+      <select class="lk-unit" id="ymUnit" aria-label="Makes unit" onchange="showYieldState()"></select>
+    </div>
+    <label class="ym-est-row"><input class="cv-est" id="ymEst" type="checkbox" onchange="showYieldState()"> <span><b>Estimate</b> — Tick if this is a guess, not measured</span></label>
+    <div class="nb-label">Portion (optional)</div>
+    <div class="lk-fields">
+      <input class="lk-qty" id="ymPQty" type="text" inputmode="decimal" placeholder="Amount" autocomplete="off" oninput="showYieldState()">
+      <select class="lk-unit" id="ymPUnit" aria-label="Portion unit" onchange="showYieldState()"></select>
+    </div>
+    <div class="ym-msg" id="ymMsg" role="status"></div>
+    <div class="ym-note" id="ymNote" role="status"></div>
+    <div class="modal-btns" style="margin-top:18px">
+      <button class="modal-btn cancel" id="ymCancel" onclick="closeYield()">Cancel</button>
+      <button class="modal-btn save" id="ymSave" onclick="saveYield()" disabled>Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Slice 5b: a recipe's own conversion, measured as made. Opened by
+     openRecipeConv(recipeId, unit) alone; never stacked on another modal. -->
+<div class="modal-bg" id="rconvModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rcvTitle">
+    <h3 id="rcvTitle">Add a conversion</h3>
+    <div class="msub" id="rcvSub"></div>
+    <div class="cv-was" id="rcvWas" style="display:none"></div>
+    <div class="cv-q" id="rcvQ">How much is in</div>
+    <div class="lk-fields">
+      <div class="cv-one" aria-hidden="true">1</div>
+      <select class="lk-unit" id="rcvFromUnit" aria-label="1 of this unit of the recipe" onchange="showRconvState()"></select>
+      <div class="cv-of" id="rcvOf"></div>
+    </div>
+    <div class="nb-label">As made</div>
+    <div class="lk-fields">
+      <input class="lk-qty" id="rcvQty" type="text" inputmode="decimal" placeholder="Amount" autocomplete="off" oninput="showRconvState()">
+      <select class="lk-unit" id="rcvToUnit" aria-label="Unit of the answer" onchange="showRconvState()"></select>
+    </div>
+    <div class="cv-help">Measured as made: weigh or measure the finished recipe, not what went into it.</div>
+    <label class="cv-est-row"><input class="cv-est" id="rcvEst" type="checkbox"> <span><b>Estimate</b> — Tick if this is a guess, not measured</span></label>
+    <div class="nb-label">Note (optional)</div>
+    <input class="cv-note" id="rcvNote" type="text" placeholder="strained, reduced, cooled…" autocomplete="off">
+    <div class="cv-used" id="rcvUsed"></div>
+    <div class="cv-ask" id="rcvAsk" role="alert" style="display:none">
+      <div id="rcvAskText"></div>
+      <div class="cv-ask-btns">
+        <button class="modal-btn cancel" id="rcvAskBack" onclick="rconvAskBack()">Go back</button>
+        <button class="modal-btn save" id="rcvAskYes" onclick="writeRconv()">Save anyway</button>
+      </div>
+    </div>
+    <div class="modal-btns" id="rcvBtns" style="margin-top:18px">
+      <button class="modal-btn cancel" id="rcvCancel" onclick="closeRconv()">Cancel</button>
+      <button class="modal-btn save" id="rcvSave" onclick="saveRconv()" disabled>Save</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -258,6 +354,10 @@ var costs=[], costById={};        // ingredient_costs rows (active and retired)
 var orderItems=[], orderById={};  // active order_items
 var links=[];            // active recipe_lines rows
 var convs=[];            // ingredient_conversions rows (Slice 4)
+var yields=[];           // recipe_yields rows (Slice 5a)
+var rconvs=[];           // recipe_conversions rows (Slice 5b)
+var priceMap={};         // ingredient_costs as recipeCost()'s `prices` input
+var ym=null;             // the recipe whose Makes/Portion is being edited: {rec, old} ; null when closed
 var cv=null;             // the conversion being set: {costId, kind, unit, old} ; null when closed
 var costsLoaded=false, costsError=false;
 var loadGen=0;
@@ -314,7 +414,7 @@ function init(){
    would make "not linked" or "no price yet" a lie. */
 function loadCosting(gen){
   costsLoaded=false;costsError=false;
-  var left=4,bad=false,got={};
+  var left=6,bad=false,got={};
   function done(k,r,status){
     if(gen!==loadGen)return;
     if(!okRows(r,status))bad=true;else got[k]=r;
@@ -324,13 +424,23 @@ function loadCosting(gen){
     orderItems=got.o;orderById={};orderItems.forEach(function(o){orderById[o.id]=o;});
     links=got.l;
     convs=got.v;
+    yields=got.y;
+    rconvs=got.r;
+    priceMap={};costs.forEach(function(c){priceMap[c.id]=priceIn(c);});
     costsLoaded=true;rerender();
   }
   api('GET','ingredient_costs','select=id,name,order_item_id,pack_qty,pack_unit,pack_price,active&'+LOC,null,function(r,s){done('c',r,s);});
   api('GET','order_items','select=id,name,vendor&'+LOC+'&active=eq.true&order=vendor.asc,sort_order.asc',null,function(r,s){done('o',r,s);});
   api('GET','recipe_lines','select=id,recipe_id,line_text,occurrence,component,qty,unit,ingredient_cost_id,sub_recipe_id,skip,linked_name,active&'+LOC+'&active=eq.true',null,function(r,s){done('l',r,s);});
   api('GET','ingredient_conversions',CONV_COLS+'&'+LOC,null,function(r,s){done('v',r,s);});
+  api('GET','recipe_yields',YIELD_COLS+'&'+LOC,null,function(r,s){done('y',r,s);});
+  api('GET','recipe_conversions',RCONV_COLS+'&'+LOC,null,function(r,s){done('r',r,s);});
 }
+var RCONV_COLS='select=id,recipe_id,from_kind,from_qty,from_unit,to_qty,to_unit,estimate,note,updated_at';
+/* "1 qt = 2.1 lb" - the yield side first, as the question asks it; display only */
+function rconvText(v){return fmtAmount(v.to_qty)+' '+RecipeMath.normaliseUnit(v.to_unit)+' = '+fmtAmount(v.from_qty)+' '+RecipeMath.normaliseUnit(v.from_unit);}
+var YIELD_COLS='select=id,recipe_id,yield_qty,yield_unit,yield_estimate,portion_qty,portion_unit,updated_at';
+function yieldFor(id){for(var i=0;i<yields.length;i++)if(Number(yields[i].recipe_id)===Number(id))return yields[i];return null;}
 var CONV_COLS='select=id,ingredient_cost_id,from_kind,from_qty,from_unit,to_qty,to_unit,estimate,note,updated_at';
 /* The conversion a line needs: this price row, this kind of measure (ruling 7).
    The page finds it; lineCost() is handed it as values and looks nothing up. */
@@ -345,7 +455,7 @@ function convValues(v){
 }
 /* "1 qt = 0.8 lb" - display only */
 function convText(v){return fmtAmount(v.from_qty)+' '+v.from_unit+' = '+fmtAmount(v.to_qty)+' '+v.to_unit;}
-function rerender(){if(openId!=null)openRecipe(openId,true);if(lk)renderPick();}
+function rerender(){if(recipes.length)renderList();if(openId!=null)openRecipe(openId,true);if(lk)renderPick();}
 
 /* ---- Price rows ---- */
 function nameOf(c){var o=c.order_item_id!=null?orderById[c.order_item_id]:null;return o?o.name:(c.name||'(unnamed)');}
@@ -357,69 +467,144 @@ function priceOf(c){
   function n(v){return v==null||v===''?null:Number(v);}
   return {pack_qty:n(c.pack_qty),pack_unit:c.pack_unit,pack_price:n(c.pack_price)};
 }
+/* one price row as recipeCost() takes it: values, with the name this page shows */
+function priceIn(c){var p=priceOf(c);p.active=c.active!==false;p.name=nameOf(c);return p;}
 function isPriced(c){return !!c&&RecipeMath.lineCost(1,c.pack_unit||'each',priceOf(c)).reason!=='no price yet';}
 
-/* ---- Lines ---- */
-function linesOf(rec){
-  var out=[],part=null,seen={},raw=String(rec.ingredients||'').split(/\r?\n/);
-  for(var i=0;i<raw.length;i++){
-    var t=raw[i].trim();
-    if(!t)continue;
-    if(RecipeMath.isPartHeader(t)){part=t;out.push({header:true,text:t});continue;}
-    seen[t]=(seen[t]||0)+1;
-    out.push({header:false,text:t,occurrence:seen[t],part:part,read:RecipeMath.readAmount(t)});
-  }
-  return out;
+/* ---- Lines ----
+   The text matching, the guards and the total live in RecipeMath.recipeCost()
+   (Slice 5a ruling 1): one copy, so every page gets the same answer. Before the
+   costing tables load it is handed no links - the lines still read; their
+   state shows as loading. */
+function costOf(rec){
+  return RecipeMath.recipeCost({recipeId:Number(rec.id),text:rec.ingredients,links:costsLoaded?links:[],
+    prices:priceMap,conversions:costsLoaded?convs:[],yield:costsLoaded?yieldFor(rec.id):null,
+    recipeConversions:costsLoaded?rconvs:[]});
 }
+function linesOf(rec){return costOf(rec).lines;}
 function lineCount(rec){return linesOf(rec).filter(function(l){return !l.header;}).length;}
-/* The stored link for a current line: same recipe, same text, same occurrence. */
-function linkFor(rec,line){
-  for(var i=0;i<links.length;i++){var k=links[i];
-    if(Number(k.recipe_id)===Number(rec.id)&&k.line_text===line.text&&Number(k.occurrence)===line.occurrence)return k;}
-  return null;
-}
-function normName(x){return String(x||'').toLowerCase().replace(/\s+/g,' ').trim();}
-/* Stored links for this recipe that match no current line: an edit in the
-   Recipe Database unlinked them. They count for nothing. */
-function orphansOf(rec){
-  var cur={};linesOf(rec).forEach(function(l){if(!l.header)cur[l.text+'\u0000'+l.occurrence]=true;});
-  return links.filter(function(k){return Number(k.recipe_id)===Number(rec.id)&&!cur[k.line_text+'\u0000'+Number(k.occurrence)];});
-}
 function fmtAmount(a){return String(+Number(a).toFixed(3));}        // display only
 function fmtMoney(n){return '$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}  // display only
-/* What a line is, in one place: the recipe screen and the tests read this. */
+/* What a line is, in one place: recipeCost()'s line, plus the page's own
+   'loading' and the price row it was costed from (for its name and vendor). */
 function lineState(rec,line){
   if(!costsLoaded)return {kind:'loading'};
-  var k=linkFor(rec,line);
+  var k=line.link;
   if(!k)return {kind:'not linked'};
-  if(k.skip)return {kind:'skip',link:k};
+  if(line.kind==='skip')return {kind:'skip',link:k};
   var c=costById[k.ingredient_cost_id];
-  /* Guards, decided here and never by the math (ruling 2). Each one stops the
-     line counting, with its reason. A price row that is retired - or gone -
-     cannot cost anything; a name that changed since the link was made may be
-     the order-ID reuse (a different product under the old row). */
-  if(!c||c.active===false)return {kind:'price retired',link:k,cost:c};
-  if(normName(k.linked_name)!==normName(nameOf(c)))return {kind:'renamed',link:k,cost:c,was:k.linked_name,now:nameOf(c)};
-  var conv=convFor(c.id,k.unit);
-  var res=RecipeMath.lineCost(Number(k.qty),k.unit,priceOf(c),convValues(conv));
-  /* costed THROUGH the conversion only when the units don't meet on their own */
-  var via=conv&&RecipeMath.convert(1,k.unit,c.pack_unit)===null?conv:null;
-  return {kind:res.reason?res.reason:'costed',link:k,cost:c,res:res,conv:via};
+  return {kind:line.kind,link:k,cost:c,res:{cost:line.cost,was:line.was,now:line.now,soft:line.soft},
+          conv:line.conv,was:line.was,now:line.now};
 }
 
 /* ---- The list ---- */
 function renderList(){
-  document.getElementById('countTag').innerHTML='<b>'+recipes.length+'</b> recipes';
-  if(!recipes.length){document.getElementById('listBody').innerHTML='<div class="empty-state"><h3>No recipes</h3><p>Active recipes in the Recipe Database appear here.</p></div>';return;}
-  var html='';
+  var tag=document.getElementById('countTag');
+  if(!recipes.length){tag.innerHTML='<b>0</b> recipes';document.getElementById('listBody').innerHTML='<div class="empty-state"><h3>No recipes</h3><p>Active recipes in the Recipe Database appear here.</p></div>';return;}
+  var html='',done=0,started=0;
   recipes.forEach(function(rec){
-    var n=lineCount(rec);
+    var r=costOf(rec),n=r.lines.filter(function(l){return !l.header;}).length;
     var meta=[rec.category,rec.station].filter(Boolean).map(esc).join(' · ');
+    var st=n+' line'+(n===1?'':'s'),per='';
+    if(costsLoaded&&n){
+      if(r.complete){done++;st=esc(batchText(r,yieldFor(rec.id)));if(r.perYield!==null)per=esc(perText(r));}
+      else if(r.costed+r.skipped>0){started++;st=esc(soFarText(r,n));}
+      else st='not started · '+st;
+    }
     html+='<div class="ing-row" data-id="'+esc(rec.id)+'" onclick="openRecipe('+Number(rec.id)+')">'
         +'<div class="ing-main"><div class="ing-name">'+esc(rec.name)+'</div>'
-        +'<div class="ing-pack">'+(meta?meta+' · ':'')+n+' line'+(n===1?'':'s')+'</div></div></div>';
+        +'<div class="ing-pack">'+(meta?meta+' · ':'')+st+'</div>'
+        +(per?'<div class="ing-per">'+per+'</div>':'')+'</div></div>';
   });
+  tag.innerHTML='<b>'+recipes.length+'</b> recipes'+(costsLoaded?' · <b>'+done+'</b> complete · <b>'+started+'</b> started':'');
   document.getElementById('listBody').innerHTML=html;
+}
+
+/* ---- The numbers (Slice 5a, rulings 7-9). Rounded HERE only, for the eye. */
+var REASON_ORDER=['not linked','no amount','no price yet','needs a conversion','conversion no longer matches','renamed','price retired','recipe inside'];
+function est(r){return r.estimate?' · estimate':'';}
+function unitWord(u){return u==='each'?'each':'/ '+u;}
+function makesText(y){return fmtAmount(y.yield_qty)+' '+RecipeMath.normaliseUnit(y.yield_unit);}
+function portionMoney(c){return c<0.005?'under $0.01':fmtMoney(c);}
+function batchText(r,y){
+  var n=r.costed+r.skipped;
+  if(!r.costed)return '$0.00 batch · all '+n+' line'+(n===1?'':'s')+' not costed on purpose';
+  return fmtMoney(r.total)+' batch'+(r.yieldUnit&&y?' · makes '+makesText(y):'')+est(r);
+}
+function portionSoft(r){return !!(r.portion&&r.portion.soft&&r.portion.soft.length);}
+function perText(r){
+  var t=fmtMoney(r.perYield)+' '+unitWord(r.yieldUnit);
+  if(r.portion&&r.portion.cost!==null){
+    t+=' · '+portionMoney(r.portion.cost)+' / '+fmtAmount(r.portion.qty)+' '+r.portion.unit+' portion';
+    if(r.portion.conv)t+=' · via '+rconvText(r.portion.conv)+' as made';
+  }
+  return t+(r.estimate||portionSoft(r)?' · estimate':'');
+}
+function soFarText(r,n){return fmtMoney(r.total)+' so far · '+r.notCosted+' of '+n+' line'+(n===1?'':'s')+' not costed'+est(r);}
+function softText(r){
+  var seen={},out=[];
+  r.soft.forEach(function(x){var w=x.input==='estimated yield'?'the yield':x.input==='guessed price'?x.name+' price':x.name+' conversion';if(!seen[w]){seen[w]=1;out.push(w);}});
+  if(portionSoft(r))out.push("the recipe's conversion");
+  return out.join(', ');
+}
+function totalHtml(rec,r){
+  var n=r.lines.filter(function(l){return !l.header;}).length;
+  if(!costsLoaded||!n)return '';
+  var h='',cls='rc-total';
+  if(r.complete){
+    var batch=batchText(r,yieldFor(rec.id));
+    h+='<div class="rc-total-main">'+esc(batch)+'</div>';
+    if(r.perYield!==null)h+='<div class="rc-total-per">'+esc(perText(r))+'</div>';
+    else h+='<div class="rc-total-note">Set Makes to see the cost per unit.</div>';
+  }else if(r.costed+r.skipped===0){
+    cls+=' so-far';
+    h+='<div class="rc-total-main">Not started · '+n+' line'+(n===1?'':'s')+'</div>';
+  }else{
+    cls+=' so-far';
+    h+='<div class="rc-total-main">'+esc(soFarText(r,n))+'</div>';
+    var why=REASON_ORDER.filter(function(k){return r.reasons[k];}).map(function(k){return r.reasons[k]+' '+k;});
+    if(why.length)h+='<div class="rc-total-why"><span class="ing-pack unset">'+esc(why.join(' · '))+'</span></div>';
+    if(r.skipped)h+='<div class="rc-total-note">'+r.skipped+' not costed on purpose</div>';
+    h+='<div class="rc-total-note">Cost per '+esc(r.yieldUnit||'unit')+' shows when every line is costed.</div>';
+  }
+  h+=portionHtml(rec,r);
+  if(r.estimate||portionSoft(r))h+='<div class="rc-total-note">Includes an estimate: '+esc(softText(r))+'</div>';
+  return '<div class="'+cls+'" id="rcTotal">'+h+'</div>';
+}
+/* Slice 5b ruling 10: the portion's own line, when it is not a figure */
+function portionHtml(rec,r){
+  var pt=r.portion;if(!pt||!r.yieldUnit)return '';
+  var id=Number(rec.id);
+  function btn(label){return '<button class="link-btn rc-rconv-btn" onclick=\'openRecipeConv('+id+','+esc(JSON.stringify(pt.unit))+')\'>'+label+'</button>';}
+  if(pt.reason==='needs a conversion')
+    return '<div class="rc-portion"><span>portion: <span class="ing-pack unset">needs a conversion</span> — '+esc(rec.name)+' is made by the '+esc(r.yieldUnit)+'</span>'+btn('Set conversion')+'</div>';
+  if(pt.reason==='conversion no longer matches')
+    return '<div class="rc-portion"><span>portion: <span class="ing-pack unset">conversion no longer matches — was '+esc(pt.was)+', now '+esc(pt.now)+'</span></span>'+btn('Fix conversion')+'</div>';
+  if(!r.complete&&pt.conv)
+    return '<div class="rc-portion"><span>portion: costs through '+esc(rconvText(pt.conv))+' as made, and shows when every line is costed</span></div>';
+  return '';
+}
+/* Slice 5b ruling 6: the recipe's conversions, under Makes */
+function rconvHtml(rec,r){
+  if(!costsLoaded)return '';
+  var id=Number(rec.id),h='';
+  r.ownConversions.forEach(function(c){
+    var v=c.row,t=esc(rconvText(v));
+    var b='<button class="link-btn rc-rconv-btn" onclick=\'openRecipeConv('+id+','+esc(JSON.stringify(RecipeMath.normaliseUnit(v.from_unit)||v.from_unit))+')\'>';
+    if(c.matches)h+='<div class="rc-rconv"><span>'+t+' as made'+(v.estimate?' · estimate':'')+'</span>'+b+'Change</button></div>';
+    else h+='<div class="rc-rconv"><span class="ing-pack unset">'+t+' · no longer matches the yield — was '+esc(c.was)+', now '+esc(c.now||'not set')+'</span>'+(r.yieldUnit?b+'Fix conversion</button>':'')+'</div>';
+  });
+  if(r.yieldUnit)h+='<div class="rc-rconv"><button class="link-btn rc-rconv-btn" id="rcAddConv" onclick="openRecipeConv('+id+',null)">＋ Add a conversion</button></div>';
+  return h?'<div class="rc-rconvs" id="rcRconvs">'+h+'</div>':'';
+}
+function makesHtml(rec){
+  if(!costsLoaded)return '';
+  var y=yieldFor(rec.id),h='';
+  var hasY=y&&y.yield_qty!=null&&y.yield_unit,hasP=y&&y.portion_qty!=null&&y.portion_unit;
+  h+=hasY?'<span>Makes <b>'+esc(makesText(y))+'</b>'+(y.yield_estimate?' · estimate':'')+'</span>':'<span class="rc-unset">Makes — not set</span>';
+  if(hasP)h+='<span>Portion <b>'+esc(fmtAmount(y.portion_qty)+' '+RecipeMath.normaliseUnit(y.portion_unit))+'</b>'+(hasY?'':' · set Makes to cost a portion')+'</span>';
+  h+='<button class="link-btn" id="rcMakesEdit" onclick="openYield('+Number(rec.id)+')">Edit</button>';
+  return '<div class="rc-makes" id="rcMakes">'+h+'</div>';
 }
 
 /* ---- One recipe ---- */
@@ -460,12 +645,14 @@ function openRecipe(id,keepScroll){
   var rec=recipeById(id);
   if(!rec)return;
   openId=Number(rec.id);
-  var lines=linesOf(rec),n=0;
+  var r=costOf(rec),lines=r.lines,n=0;
   var html='<button class="rc-back" onclick="closeRecipe()">← Recipes</button>'
           +'<div class="rc-title">'+esc(rec.name)+'</div>';
   var meta=[rec.category,rec.station].filter(Boolean).map(esc).join(' · ');
   lines.forEach(function(l){if(!l.header)n++;});
   html+='<div class="rc-sub">'+(meta?meta+' · ':'')+n+' line'+(n===1?'':'s')+'</div>';
+  html+=makesHtml(rec);
+  html+=rconvHtml(rec,r);
   if(!n)html+='<div class="empty-state"><h3>No ingredients</h3><p>This recipe has no ingredient lines yet.</p></div>';
   lines.forEach(function(l,i){
     if(l.header){html+='<div class="vhead">'+esc(l.text)+'</div>';return;}
@@ -473,8 +660,9 @@ function openRecipe(id,keepScroll){
         +'<div class="rc-text">'+esc(l.text)+'</div>'
         +'<div class="rc-read">'+stateHtml(rec,l)+'</div></div>';
   });
+  html+=totalHtml(rec,r);
   if(costsLoaded){
-    var gone=orphansOf(rec);
+    var gone=r.orphans;
     if(gone.length){
       html+='<div class="vhead rc-gone-head">No longer in the recipe</div>'
           +'<div class="rc-gone-note">These were linked, but the recipe no longer has the line. They count for nothing.</div>';
@@ -517,7 +705,7 @@ function openLink(i){
   var line=linesOf(rec)[i];if(!line||line.header)return;
   if(!costsLoaded){showToast(costsError?'The price list didn’t load':'Still loading the price list',!!costsError);if(costsError)loadCosting(loadGen);return;}
   lk={rec:rec,line:line};
-  var k=linkFor(rec,line);
+  var k=line.link;
   document.getElementById('lkTitle').textContent=line.text;
   document.getElementById('lkSub').textContent=rec.name+(line.part?' · '+line.part:'');
   pickId=null;
@@ -545,7 +733,7 @@ function openLink(i){
 function renderOld(k){
   var box=document.getElementById('lkOld'),h='';
   if(!k){
-    orphansOf(lk.rec).forEach(function(o){
+    costOf(lk.rec).orphans.forEach(function(o){
       var c=costById[o.ingredient_cost_id];
       if(o.skip||!c||c.active===false||!isPriced(c))return;
       h+='<button class="link-btn lk-old-btn" onclick="useOld('+Number(o.id)+')">Use the old link: '+esc(oldLinkText(o))+'</button>';
@@ -675,7 +863,7 @@ function convUsers(costId,kind){
     var hit=false;
     linesOf(rec).forEach(function(l){
       if(l.header)return;
-      var k=linkFor(rec,l);
+      var k=l.link;
       if(!k||k.skip||Number(k.ingredient_cost_id)!==Number(costId)||RecipeMath.measureOf(k.unit)!==kind)return;
       n++;hit=true;
     });
@@ -808,6 +996,282 @@ function writeConv(){
   }
 }
 
+/* ---- Makes and Portion (Slice 5a, ruling 5) ------------------------------
+   Opens with what is saved, or empty - never a suggested number. Amount and
+   unit go together (the table's pair checks); the modal says so in words
+   before anything is sent. Emptying both boxes of a pair clears it. */
+function ymUnits(sel){
+  var h='<option value="">Unit…</option>';
+  RecipeMath.units().forEach(function(u){h+='<option value="'+esc(u.unit)+'"'+(u.unit===sel?' selected':'')+'>'+esc(u.unit)+'</option>';});
+  return h;
+}
+function openYield(id){
+  if(!costsLoaded||ymSaving)return;
+  var rec=recipeById(id);if(!rec)return;
+  var y=yieldFor(rec.id);
+  ym={rec:rec,old:y};
+  document.getElementById('ymSub').textContent=rec.name;
+  document.getElementById('ymQty').value=y&&y.yield_qty!=null?fmtAmount(y.yield_qty):'';
+  document.getElementById('ymUnit').innerHTML=ymUnits(y&&y.yield_unit?RecipeMath.normaliseUnit(y.yield_unit)||'':'');
+  document.getElementById('ymEst').checked=!!(y&&y.yield_estimate);
+  document.getElementById('ymPQty').value=y&&y.portion_qty!=null?fmtAmount(y.portion_qty):'';
+  document.getElementById('ymPUnit').innerHTML=ymUnits(y&&y.portion_unit?RecipeMath.normaliseUnit(y.portion_unit)||'':'');
+  document.getElementById('yieldModal').classList.add('show');
+  showYieldState();
+}
+/* one pair: {qty, unit} | 'empty' | an error in words. Amounts parse as the link editor's. */
+function ymPair(qId,uId,label){
+  var raw=String(document.getElementById(qId).value||'').trim(),u=document.getElementById(uId).value;
+  if(!raw&&!u)return {empty:true};
+  var q=/^\d*\.?\d+$/.test(raw)?Number(raw):null;
+  if(!raw)return {err:label+' needs an amount as well as a unit.'};
+  if(!(q>0))return {err:label+' amount must be a number above 0.'};
+  if(!u)return {err:label+' needs a unit as well as an amount.'};
+  return {qty:q,unit:u};
+}
+function yieldDraft(){
+  var m=ymPair('ymQty','ymUnit','Makes'),p=ymPair('ymPQty','ymPUnit','Portion');
+  return {m:m,p:p,err:m.err||p.err||null};
+}
+function showYieldState(){
+  if(!ym)return;
+  var d=yieldDraft();
+  document.getElementById('ymMsg').textContent=d.err||(d.p.qty&&d.m.empty?'Set Makes to cost a portion.':'');
+  document.getElementById('ymNote').textContent=yieldKindNotice(d);
+  /* nothing to save: both pairs empty and nothing saved, or exactly what is saved */
+  var o=ym.old,same=d.m.empty&&d.p.empty&&!o;
+  if(!d.err&&o)same=(d.m.empty?o.yield_qty==null:(Number(o.yield_qty)===d.m.qty&&RecipeMath.normaliseUnit(o.yield_unit)===d.m.unit))
+    &&(d.p.empty?o.portion_qty==null:(Number(o.portion_qty)===d.p.qty&&RecipeMath.normaliseUnit(o.portion_unit)===d.p.unit))
+    &&!!o.yield_estimate===document.getElementById('ymEst').checked;
+  document.getElementById('ymSave').disabled=ymSaving||!!d.err||same;
+}
+/* Slice 5b ruling 11: words only, never blocks Save. Shown when Makes is
+   being moved to another kind of measure and a conversion is tied to the old one. */
+function yieldKindNotice(d){
+  var o=ym&&ym.old;if(!o||!o.yield_unit||!d.m||!d.m.unit)return '';
+  var ok=RecipeMath.measureOf(o.yield_unit),nk=RecipeMath.measureOf(d.m.unit);
+  if(!ok||ok===nk)return '';
+  var tied=rconvs.filter(function(c){return Number(c.recipe_id)===Number(ym.rec.id)&&RecipeMath.convert(1,c.to_unit,o.yield_unit)!==null;})[0];
+  if(!tied)return '';
+  return 'This recipe has a conversion tied to '+RecipeMath.normaliseUnit(tied.to_unit)+' ('+rconvText(tied)+'). Making it by the '+d.m.unit+' stops that conversion counting until you fix it.';
+}
+var ymSaving=false;
+function closeYield(){if(ymSaving)return;document.getElementById('yieldModal').classList.remove('show');ym=null;}
+/* Ruling 6: one upsert on recipe_id - a retry lands on the same row. Same
+   write path as a conversion: everything locked in flight, a second tap
+   ignored, 15s, a lost answer read back by recipe_id and compared with what
+   was sent. Writes recipe_yields ONLY; nothing is deleted - a cleared pair is
+   two nulls. */
+var YIELD_UPSERT='on_conflict=recipe_id';
+function yieldPayload(){
+  var d=yieldDraft(),m=d.m.empty?null:d.m,p=d.p.empty?null:d.p;
+  return {location:LOCATION,recipe_id:Number(ym.rec.id),
+          yield_qty:m?m.qty:null,yield_unit:m?m.unit:null,
+          yield_estimate:!!m&&document.getElementById('ymEst').checked,
+          portion_qty:p?p.qty:null,portion_unit:p?p.unit:null,
+          updated_at:new Date().toISOString()};
+}
+function lockYield(on){
+  ymSaving=on;
+  ['ymQty','ymUnit','ymEst','ymPQty','ymPUnit','ymCancel','ymSave'].forEach(function(id){document.getElementById(id).disabled=on;});
+  document.getElementById('ymSave').textContent=on?'Saving…':'Save';
+  if(!on)showYieldState();
+}
+function yieldReadBack(p,cb){
+  api('GET','recipe_yields',YIELD_COLS+'&'+LOC+'&recipe_id=eq.'+p.recipe_id,null,function(r,status){
+    if(!okRows(r,status)){cb(null,false);return;}
+    var row=r[0]||null;
+    function n(v){return v==null?null:Number(v);}
+    var same=!!row&&n(row.yield_qty)===p.yield_qty&&(row.yield_unit||null)===p.yield_unit&&!!row.yield_estimate===p.yield_estimate
+      &&n(row.portion_qty)===p.portion_qty&&(row.portion_unit||null)===p.portion_unit;
+    cb(row,same);
+  });
+}
+function landYield(row){
+  for(var i=0;i<yields.length;i++)if(Number(yields[i].recipe_id)===Number(row.recipe_id)){yields[i]=row;return;}
+  yields.push(row);
+}
+function saveYield(){
+  if(ymSaving||!ym)return;                    // a second tap while one is out does nothing
+  var d=yieldDraft();
+  if(d.err||document.getElementById('ymSave').disabled)return;
+  var p=yieldPayload(),mine=ym;
+  lockYield(true);
+  api('POST','recipe_yields',YIELD_UPSERT,p,function(r,status){
+    var a=answerOf(r,status);
+    if(a==='ok'){saved(r[0]);return;}
+    if(a==='no'){failed('Not saved — the server refused it. Nothing changed.');return;}
+    yieldReadBack(p,function(row,same){
+      if(row&&same){saved(row);return;}
+      failed(row===null&&same===false?'Could not confirm the save. Tap Save to try again — it cannot make a second row.':'Not saved. Tap Save to try again.');
+    });
+  },API_TIMEOUT,'resolution=merge-duplicates,return=representation');
+  function failed(msg){lockYield(false);showToast(msg,true,6000);}
+  function saved(row){
+    landYield(row);
+    lockYield(false);
+    if(ym===mine)closeYield();
+    showToast('Makes and portion saved');
+    rerender();                               // the recipe, its total and the list
+  }
+}
+
+/* ---- A recipe's own conversion (Slice 5b, rulings 1, 3-5, 7) ---------------
+   Stored with the OTHER measure on the from side and the yield's measure on
+   the to side, to_qty fixed at 1: "1 qt weighs 2.1 lb" is from 2.1 lb, to 1 qt.
+   Opened by openRecipeConv(recipeId, unit) alone - unit is the other measure
+   (a portion's, a listed row's), or null to Add. The answer box is always
+   empty: never a suggested figure. */
+var rcv=null,rconvSaving=false;
+function rconvRowFor(rid,kind){
+  for(var i=0;i<rconvs.length;i++)if(Number(rconvs[i].recipe_id)===Number(rid)&&rconvs[i].from_kind===kind)return rconvs[i];
+  return null;
+}
+function openRecipeConv(recipeId,unit){
+  if(!costsLoaded||rconvSaving)return;
+  var rec=recipeById(recipeId);if(!rec)return;
+  var y=yieldFor(rec.id),yu=y&&y.yield_qty!=null?RecipeMath.normaliseUnit(y.yield_unit):null;
+  if(!yu)return;                                  // no Makes: nothing to tie a conversion to
+  var yk=RecipeMath.measureOf(yu),u=unit?RecipeMath.normaliseUnit(unit):null;
+  if(u&&RecipeMath.measureOf(u)===yk)u=null;     // the answer is always another kind than the yield
+  rcv={rec:rec,yieldUnit:yu,yieldKind:yk,mode:u?'set':'add',old:null,stale:false,kind:null};
+  document.getElementById('rcvSub').textContent=rec.name+' · makes '+fmtAmount(y.yield_qty)+' '+yu;
+  document.getElementById('rcvFromUnit').innerHTML=unitsWhere(function(x){return RecipeMath.measureOf(x)===yk&&RecipeMath.convert(1,x,yu)!==null;},yu);
+  document.getElementById('rcvToUnit').innerHTML=(u?'':'<option value="" selected>Pick a unit…</option>')
+    +unitsWhere(function(x){return RecipeMath.measureOf(x)!==yk;},u||'');
+  document.getElementById('rcvQty').value='';
+  rconvPickOld(true);
+  document.getElementById('rconvModal').classList.add('show');
+  showRconvState();
+}
+/* the row the picked answer unit's kind already has turns this into a Change
+   (or a Fix, when it no longer matches the yield) */
+function rconvPickOld(first){
+  var tu=document.getElementById('rcvToUnit').value,kind=tu?RecipeMath.measureOf(tu):null;
+  if(!first&&kind===rcv.kind)return;
+  rcv.kind=kind;
+  var old=kind?rconvRowFor(rcv.rec.id,kind):null;
+  rcv.old=old;
+  rcv.stale=!!old&&RecipeMath.convert(1,old.to_unit,rcv.yieldUnit)===null;
+  document.getElementById('rcvTitle').textContent=old?(rcv.stale?'Fix conversion':'Change conversion'):rcv.mode==='set'?'Set conversion':'Add a conversion';
+  var was=document.getElementById('rcvWas');
+  was.textContent=old?'Was: '+rconvText(old)+' as made'+(old.estimate?' · estimate':''):'';
+  was.style.display=old?'':'none';
+  document.getElementById('rcvEst').checked=!!(old&&old.estimate&&!rcv.stale);
+  document.getElementById('rcvNote').value=old&&old.note&&!rcv.stale?old.note:'';
+  /* the question, by the kind of the answer (ruling 3) */
+  var name=rcv.rec.name,q='How much is in',of='of '+name+'?';
+  if(kind==='weight'){q='How much does';of='of '+name+' weigh?';}
+  else if(kind==='volume'){q='How much does';of='of '+name+' fill, by volume?';}
+  else if(kind){q='How many are in';of='of '+name+'?';}
+  document.getElementById('rcvQ').textContent=q;
+  document.getElementById('rcvOf').textContent=of;
+  document.getElementById('rcvUsed').textContent=rconvUsedText(kind);
+}
+/* ruling 7: this page's uses only. Slice 6 adds parent recipes. */
+function rconvUsedText(kind){
+  var y=yieldFor(rcv.rec.id),pu=y&&y.portion_qty!=null?RecipeMath.normaliseUnit(y.portion_unit):null;
+  if(kind&&pu&&RecipeMath.measureOf(pu)===kind)return "Used for this recipe's portion ("+fmtAmount(y.portion_qty)+' '+pu+').';
+  return 'Not used on this page yet. Recipes inside recipes and Menu Builder will use it later.';
+}
+function rconvDraft(){
+  var raw=String(document.getElementById('rcvQty').value||'').trim();
+  var q=/^\d*\.?\d+$/.test(raw)?Number(raw):null;
+  return {to_unit:document.getElementById('rcvFromUnit').value,from_qty:q,from_unit:document.getElementById('rcvToUnit').value};
+}
+function rconvReady(d){return d.from_qty>0&&!!d.from_unit&&!!d.to_unit;}
+function showRconvState(){
+  if(!rcv)return;
+  if(rcv.asking&&!rconvSaving)showRconvAsk(null);   // the number changed: the ask was about the old one
+  rconvPickOld(false);
+  document.getElementById('rcvSave').disabled=rconvSaving||!rconvReady(rconvDraft());
+}
+function closeRconv(){if(rconvSaving)return;showRconvAsk(null);document.getElementById('rconvModal').classList.remove('show');rcv=null;}
+
+/* ---- Saving a recipe conversion (Slice 5b, rulings 8-9) --------------------
+   One upsert on (recipe_id, from_kind): a retry, a Change or a Fix lands on the
+   same row. Slice 4's write path: everything locked in flight, a second tap
+   ignored, 15s, a lost answer read back by its key and compared with what was
+   sent. Writes recipe_conversions ONLY; nothing is deleted, and there is no
+   way to remove a conversion in this slice. */
+var RCONV_UPSERT='on_conflict=recipe_id,from_kind';
+function rconvPayload(){
+  var d=rconvDraft(),note=String(document.getElementById('rcvNote').value||'').trim();
+  var fu=RecipeMath.normaliseUnit(d.from_unit),tu=RecipeMath.normaliseUnit(d.to_unit);
+  return {location:LOCATION,recipe_id:Number(rcv.rec.id),from_kind:RecipeMath.measureOf(fu),
+          from_qty:d.from_qty,from_unit:fu,to_qty:1,to_unit:tu,
+          estimate:!!document.getElementById('rcvEst').checked,note:note||null,
+          updated_at:new Date().toISOString()};
+}
+/* The ratio is read as "answer per 1 yield unit" - the question's direction -
+   so typing a weight ten times bigger says 10x, not a drop. conversionChange()
+   is handed both rows with their sides swapped; the math is unchanged. */
+function flipConv(v){return {from_qty:Number(v.to_qty),from_unit:v.to_unit,to_qty:Number(v.from_qty),to_unit:v.from_unit};}
+function rconvAskText(p){
+  if(!rcv.old||rcv.stale)return null;             // a Fix across kinds cannot be compared
+  var r=RecipeMath.conversionChange(flipConv(rcv.old),flipConv(p));
+  if(r===null||!(r>=10||r<=0.1))return null;
+  var was=' the old conversion ('+rconvText(rcv.old)+')';
+  return (r>=10?"That's "+Math.round(r)+'×'+was:"That's about a "+Math.round(1/r)+'× drop from'+was)+'. Save anyway?';
+}
+function showRconvAsk(text){
+  document.getElementById('rcvAskText').textContent=text||'';
+  document.getElementById('rcvAsk').style.display=text?'':'none';
+  document.getElementById('rcvBtns').style.display=text?'none':'';
+  if(rcv)rcv.asking=!!text;
+}
+function rconvAskBack(){if(rconvSaving)return;showRconvAsk(null);document.getElementById('rcvQty').focus();}
+function lockRconv(on){
+  rconvSaving=on;
+  ['rcvFromUnit','rcvQty','rcvToUnit','rcvEst','rcvNote','rcvCancel','rcvSave','rcvAskBack','rcvAskYes'].forEach(function(id){document.getElementById(id).disabled=on;});
+  document.getElementById('rcvSave').textContent=on?'Saving…':'Save';
+  document.getElementById('rcvAskYes').textContent=on?'Saving…':'Save anyway';
+  if(!on)showRconvState();
+}
+function saveRconv(){
+  if(rconvSaving||!rcv||rcv.asking)return;
+  if(!rconvReady(rconvDraft()))return;
+  var ask=rconvAskText(rconvPayload());
+  if(ask){showRconvAsk(ask);return;}
+  writeRconv();
+}
+function rconvReadBack(p,cb){
+  api('GET','recipe_conversions',RCONV_COLS+'&'+LOC+'&recipe_id=eq.'+p.recipe_id+'&from_kind=eq.'+encodeURIComponent(p.from_kind),null,function(r,status){
+    if(!okRows(r,status)){cb(null,false);return;}
+    var row=r[0]||null;
+    var same=!!row&&Number(row.from_qty)===p.from_qty&&row.from_unit===p.from_unit&&Number(row.to_qty)===p.to_qty
+      &&row.to_unit===p.to_unit&&!!row.estimate===p.estimate&&(row.note||null)===p.note;
+    cb(row,same);
+  });
+}
+function landRconv(row){
+  for(var i=0;i<rconvs.length;i++)if(Number(rconvs[i].recipe_id)===Number(row.recipe_id)&&rconvs[i].from_kind===row.from_kind){rconvs[i]=row;return;}
+  rconvs.push(row);
+}
+function writeRconv(){
+  if(rconvSaving||!rcv)return;                // a second tap while one is out does nothing
+  if(!rconvReady(rconvDraft()))return;
+  var p=rconvPayload(),mine=rcv;
+  lockRconv(true);
+  api('POST','recipe_conversions',RCONV_UPSERT,p,function(r,status){
+    var a=answerOf(r,status);
+    if(a==='ok'){saved(r[0]);return;}
+    if(a==='no'){failed('Not saved — the server refused it. Nothing changed.');return;}
+    rconvReadBack(p,function(row,same){
+      if(row&&same){saved(row);return;}
+      failed(row===null&&same===false?'Could not confirm the save. Tap Save to try again — it cannot make a second row.':'Not saved. Tap Save to try again.');
+    });
+  },API_TIMEOUT,'resolution=merge-duplicates,return=representation');
+  function failed(msg){lockRconv(false);showRconvAsk(null);showToast(msg,true,6000);}
+  function saved(row){
+    landRconv(row);
+    lockRconv(false);
+    if(rcv===mine)closeRconv();
+    showToast('Conversion saved');
+    rerender();                               // the list under Makes, the portion, the total and the list
+  }
+}
+
 /* ---- The write path (Slice 3, step 5) -------------------------------------
    As tempest_costing.html's slice 4 left it, ported the way tempest_inventory
    did: every control locked while a write is out; a 15s timeout; and a
@@ -916,6 +1380,8 @@ var st;
 function showToast(msg,isErr,ms){var t=document.getElementById('toast');t.textContent=(isErr?'⚠ ':'✓ ')+msg;t.classList.toggle('error',!!isErr);t.classList.add('show');clearTimeout(st);st=setTimeout(function(){t.classList.remove('show');},ms||1600);}
 document.getElementById('linkModal').addEventListener('click',function(e){if(e.target===this)closeLink();});
 document.getElementById('convModal').addEventListener('click',function(e){if(e.target===this)closeConv();});
+document.getElementById('yieldModal').addEventListener('click',function(e){if(e.target===this)closeYield();});
+document.getElementById('rconvModal').addEventListener('click',function(e){if(e.target===this)closeRconv();});
 
 boot();
 </script>
