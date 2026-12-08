@@ -1,7 +1,7 @@
 # Recipe Costing — what a batch costs (B4.3)
 
 Status: **plan v1, approved by Stephen 2026-11-02. Slice 0 is closed (tables live, 0 rows); Slice 1
-is shipped (PR #171, 2026-11-05). Slice 2 is shipped (PR #181, 2026-11-08). Slice 3 is shipped (PR #187, 2026-11-16; Stephen's phone check passed 2026-11-19). Slice 4 is shipped (PR #200, 2026-11-23; Stephen's phone check passed 2026-11-23). **Slice 5 was split into 5a / 5b by Stephen, 2026-11-23**; 5a is built (2026-11-23, branch `recipe-costing-slice5a`, awaiting PR and phone check); 5b is next.** It is built in a separate window: this plan is owned by the planning window, the build window
+is shipped (PR #171, 2026-11-05). Slice 2 is shipped (PR #181, 2026-11-08). Slice 3 is shipped (PR #187, 2026-11-16; Stephen's phone check passed 2026-11-19). Slice 4 is shipped (PR #200, 2026-11-23; Stephen's phone check passed 2026-11-23). **Slice 5 was split into 5a / 5b by Stephen, 2026-11-23**; 5a is shipped (PR #202, 2026-11-23; Stephen's phone check passed 2026-11-24, Makes 18 qt saved on Bacon Shallot Gastrique). 5b is built (2026-11-30, branch `recipe-costing-slice5b`, awaiting PR and phone check); Slice 6 is next.** It is built in a separate window: this plan is owned by the planning window, the build window
 records each slice "as built" here, and any change to the design goes back to the planner. Every
 decision in "Decisions" was Stephen's, in the interview that produced this document. The design
 choices made without asking are listed under "Decided in planning, not asked" so they can be
@@ -462,7 +462,12 @@ Menu Builder loads; each part keeps this contract from the slice that adds it (2
    price passed in marked as a guess.
 3. **`recipeCost()`** is built on 2: the text matching, recipes inside recipes, the yield. Its
    exact signature and result are under "Slice 5a as built"; callers pass each price row as values
-   with its display `name` (the order-guide name when linked), which the rename guard compares. Out: the
+   with its display `name` (the order-guide name when linked), which the rename guard compares.
+   Slice 5b adds the input `recipeConversions` and two results: **`asPrice`** (the recipe as a
+   price — `{pack_qty: yield qty, pack_unit: yield unit, pack_price: total}`, or `null` with no
+   yield — for costing any amount of a recipe with `lineCost()`) and **`ownConversions`** (each of
+   the recipe's rows with `matches`: the yield-changed guard, decided once). See "Slice 5b as
+   built". Out: the
    cost so far, whether it is complete, every reason, the soft inputs, and the cost per yield unit
    when there is a yield. **It never returns nothing for an incomplete recipe.** Hiding a per-unit
    cost until a recipe is complete is this page's display rule, not the math's — so Menu Builder
@@ -889,6 +894,84 @@ should; a portion by the ounce of a recipe made by the quart says *needs a conve
 
 **Done when:** a portion by the ounce of a recipe made by the quart costs through the recipe's
 conversion.
+
+#### Slice 5b as built (2026-11-30, branch `recipe-costing-slice5b`)
+
+Live counts at the start (read-only, 2026-11-28): 47 active recipes, 371 ingredient lines, 13 part
+headers; 12 active `recipe_lines` (Bacon Shallot Gastrique 6, Cashew Dressing 6; 0 skipped, 0
+recipe inside), 1 `ingredient_conversions` (White sugar), 1 `recipe_yields` (Bacon Shallot
+Gastrique, Makes 18 qt, no portion), 0 `recipe_conversions`. No recipe is complete. Phone-check
+recipe: Bacon Shallot Gastrique.
+
+- **How a row is stored (ruling 1):** the OTHER measure is the `from` side and the yield's measure
+  the `to` side, with **`to_qty` fixed at 1** — *1 qt weighs 2.1 lb* is `from_qty 2.1, from_unit
+  lb, to_qty 1, to_unit qt`, `from_kind = measureOf(from_unit)`. One row per `(recipe_id,
+  from_kind)`.
+- **`assets/recipe-math.js?v=5`** (was `v=4`): `recipeCost()` grows; no other export and no
+  existing field changed.
+  - New input: `recipeConversions` — `recipe_conversions` rows; only this `recipeId`'s count.
+  - New result fields:
+    - `asPrice` — `{pack_qty: yield qty, pack_unit: yield unit, pack_price: total}`, or `null` with
+      no yield. Present even when incomplete (contract rule 5).
+    - `ownConversions` — `[{row, matches, was, now}]`: `matches` is false when the row's `to_unit`
+      no longer converts to the yield unit, or there is no yield; `was` = the row's `to_unit`,
+      `now` = the yield unit (or `null`).
+    - `portion` is now `{qty, unit, cost, reason, conv, soft, was, now}`, costed by
+      `lineCost(portion qty, portion unit, asPrice, the row for measureOf(portion unit) or null)`
+      — one path for both kinds; a same-kind portion gives 5a's figures. `reason` is `null |
+      'no yield' | 'needs a conversion' | 'conversion no longer matches'`; `conv` is the row only
+      when it costs *through* one (or the stale row); `soft` is `['estimated conversion']` for an
+      estimated row and is **not** added to the recipe's `soft`.
+  - Each page that loads the file is at `?v=5`: `tempest_recipe_costing.html` and
+    `tempest_menu_builder.html` (its `<script>` tag only). Menu Builder and Inventory call this
+    file.
+- **`tempest_recipe_costing.html`** reads `recipe_conversions`
+  (`id,recipe_id,from_kind,from_qty,from_unit,to_qty,to_unit,estimate,note,updated_at`,
+  `location=eq.Tempest`) with the other tables.
+  - **Under Makes:** each conversion, *1 qt = 2.1 lb as made* (+ *· estimate*) with **Change**; a
+    stale one on the highlighter, *· no longer matches the yield — was qt, now lb*, with **Fix
+    conversion**; and **＋ Add a conversion**, only when Makes is set.
+  - **The portion:** complete through a row → *$0.11 / 2 oz portion · via 1 qt = 2.1 lb as made*
+    (+ *· estimate*; *Includes an estimate:* names *the recipe's conversion*). Incomplete →
+    *portion: costs through 1 qt = 2.1 lb as made, and shows when every line is costed*, never a
+    figure. Stale → *portion: conversion no longer matches — was qt, now lb* + **Fix
+    conversion**. None → 5a's *needs a conversion* line + **Set conversion**.
+  - **`#rconvModal`**, opened only by `openRecipeConv(recipeId, unit)` (`unit` = the other
+    measure, or `null` to Add), never stacked. The question follows the answer's kind (*weigh?*
+    / *fill, by volume?* / *How many are in*); the "1" side offers the yield's kind; the answer
+    unit offers only other kinds, starting at the portion's unit on Set, *Pick a unit…* on Add.
+    The answer box is always empty. Picking a kind that has a row makes it a Change (or a Fix
+    when stale): *Was: …*, estimate and note carried on Change, not on Fix. *Used for this
+    recipe's portion (2 oz).* or *Not used on this page yet…*. A stale row whose kind is now the
+    yield's own opens as an Add (decided in the build window; it cannot be fixed into anything).
+  - **The ask:** `conversionChange()` is handed both rows with their sides swapped, so the ratio
+    reads "answer per 1 yield unit" and ten times heavier says *10×*, not a drop. ≥10 or ≤0.1
+    asks, as Slice 4; a Fix is never compared.
+  - **Writes, `recipe_conversions` only:** `POST recipe_conversions?on_conflict=recipe_id,from_kind`,
+    `Prefer: resolution=merge-duplicates`, fields exactly `location, recipe_id, from_kind,
+    from_qty, from_unit, to_qty (1), to_unit, estimate, note (trimmed, empty → null),
+    updated_at`. Slice 4's write path; a lost answer read back by `(recipe_id, from_kind)`. Never
+    a DELETE, and no way to remove a conversion.
+  - **`#yieldModal`:** a Makes unit of another kind than the saved one, with a conversion tied to
+    it, shows *This recipe has a conversion tied to qt (1 qt = 2.1 lb). Making it by the lb stops
+    that conversion counting until you fix it.* Never blocks Save.
+  - New classes under a "Slice 5b — used by" banner; inputs reuse the qualified 16px classes;
+    `FS_REGISTER` unchanged at 75.
+- **`scripts/check_recipe_math.py`**: 422 assertions, 21 breaks (4 new: a row applied upside
+  down, a stale row still costing, a stale row listed as matching, a same-kind portion sent
+  through a row). Fixtures: oz of a qt recipe, fl oz of an lb recipe, a count portion, an `each`
+  yield by weight, no row, the yield changed kind (and within it), an estimated row, `asPrice`
+  with and without a yield, every 5a fixture unchanged, and `conversionChange()` with `from_qty ≠ 1`.
+- **`scripts/check_recipe_costing.py`**: 714 assertions, 25 scenarios (4 new: `rconv rconvask
+  rconvlost rconvstale`, against a fake `recipe_conversions` keeping one row per key with the
+  table's checks), 12 breaks caught (4 new: the double-tap guard removed, the ask skipped, a
+  pre-filled answer, a portion figure while incomplete). `--live` renders 47 / 371 / 13 with every
+  write blocked.
+- `check_menu_builder.py` (402), `check_costing.py` (679) and `check_styling.py` are clean.
+  `index.html`, `kitchen.css`, `tempest_costing.html`, `Recipes` and `recipe_dashboard.html` are
+  untouched.
+- **Not proved here:** the phone check after the merge — a real conversion on Bacon Shallot
+  Gastrique that stays, and the 10× ask seen and backed out of.
 
 #### Slice 5a as built (2026-11-23, branch `recipe-costing-slice5a`)
 

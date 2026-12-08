@@ -246,6 +246,9 @@ CHANGES = [
     ("9.99x", Q08, CONV("volume", 1, "qt", 7.992, "lb"), 9.99),
     ("same thing, other spellings", Q08, CONV("volume", 1, "quart", 12.8, "oz"), 1),
     ("same thing, other amounts", Q08, CONV("volume", 4, "cups", 0.8, "#"), 1),
+    # Slice 5b: a recipe row, the fixed 1 on the to side (1 qt weighs 2.1 lb)
+    ("recipe row, from_qty 2.1 -> 21", CONV("weight", 2.1, "lb", 1, "qt"), CONV("weight", 21, "lb", 1, "qt"), 0.1),
+    ("recipe row, same weight in oz", CONV("weight", 2.1, "lb", 1, "qt"), CONV("weight", 33.6, "oz", 1, "qt"), 1),
     ("1 cup = 4 oz vs 1 qt = 0.8 lb", Q08, CONV("volume", 1, "cup", 4, "oz"), 1.25),
     ("no old row", None, Q08, None),
     ("no new row", Q08, None, None),
@@ -358,6 +361,42 @@ RECIPE_COSTS = [
               {"recipe_id": 9, "line_text": "pepper TT", "occurrence": 1, "skip": True, "active": True}], prices={}, conversions=[], yield_=None),
    dict(lines=[("skip", None), ("skip", None)], total=0, complete=True, costed=0, skipped=2, notCosted=0)),
 ]
+# Slice 5b: a recipe's own conversions. Pasta Salad as above: complete, $1.80.
+def RCONV(rid, kind, fq, fu, tq, tu, est=False, i=1):
+    return {"id": i, "recipe_id": rid, "from_kind": kind, "from_qty": fq, "from_unit": fu,
+            "to_qty": tq, "to_unit": tu, "estimate": est}
+PASTA_IN = dict(recipeId=106, text=TXT(106), links=RC.LINKS_CONV, prices=PRICES(), conversions=[dict(RC.CONV_OLD, estimate=False)])
+W21 = RCONV(106, "weight", 2.1, "lb", 1, "qt", i=31)          # 1 qt weighs 2.1 lb
+def PIN(y, rcs):
+    return dict(PASTA_IN, yield_=y, recipeConversions=rcs)
+RECIPE_COSTS += [
+  ("5b: oz portion of a qt recipe through 2.1 lb = 1 qt", PIN(Y(1, "qt", False, 2, "oz"), [W21, RCONV(999, "weight", 9, "lb", 1, "qt", i=32)]),
+   dict(total=1.8, portion={"qty": 2, "unit": "oz", "cost": 1.8 * 0.125 / 2.1, "reason": None}, pconv=31, psoft=[],
+        asPrice={"pack_qty": 1, "pack_unit": "qt", "pack_price": 1.8}, own=[[31, True, "qt", "qt"]], soft=[], estimate=False)),
+  ("5b: fl oz portion of an lb recipe through a volume row", PIN(Y(2, "lb", False, 4, "fl oz"), [RCONV(106, "volume", 1.5, "cup", 1, "lb", i=33)]),
+   dict(portion={"qty": 4, "unit": "fl oz", "cost": 0.3, "reason": None}, pconv=33, own=[[33, True, "lb", "lb"]])),
+  ("5b: count portion through a count row", PIN(Y(1, "qt", False, 1, "each"), [RCONV(106, "each", 8, "each", 1, "qt", i=34)]),
+   dict(portion={"qty": 1, "unit": "each", "cost": 0.225, "reason": None}, pconv=34)),
+  ("5b: each yield, weight portion (1 each weighs 1.5 lb)", PIN(Y(4, "each", False, 6, "oz"), [RCONV(106, "weight", 1.5, "lb", 1, "each", i=35)]),
+   dict(perYield=0.45, portion={"qty": 6, "unit": "oz", "cost": 0.1125, "reason": None}, pconv=35)),
+  ("5b: no row of that kind -> needs a conversion", PIN(Y(1, "qt", False, 2, "oz"), [RCONV(106, "each", 8, "each", 1, "qt", i=34)]),
+   dict(portion={"qty": 2, "unit": "oz", "cost": None, "reason": "needs a conversion"}, pconv=None)),
+  ("5b: yield re-entered in another kind (qt -> lb)", PIN(Y(2, "lb", False, 1, "each"), [RCONV(106, "each", 8, "each", 1, "qt", i=34)]),
+   dict(portion={"qty": 1, "unit": "each", "cost": None, "reason": "conversion no longer matches"}, pwas="qt", pnow="lb", pconv=34,
+        own=[[34, False, "qt", "lb"]])),
+  ("5b: yield changed within its kind (qt -> gal) still costs", PIN(Y(0.25, "gal", False, 2, "oz"), [W21]),
+   dict(portion={"qty": 2, "unit": "oz", "cost": 1.8 * 0.125 / 2.1, "reason": None}, own=[[31, True, "qt", "gal"]])),
+  ("5b: an estimated row is soft on the portion only", PIN(Y(1, "qt", False, 2, "oz"), [dict(W21, estimate=True)]),
+   dict(portion={"qty": 2, "unit": "oz", "cost": 1.8 * 0.125 / 2.1, "reason": None}, psoft=["estimated conversion"], soft=[], estimate=False)),
+  ("5b: same-kind portion ignores a row, 5a figures", PIN(Y(1, "qt", False, 2, "fl oz"), [W21]),
+   dict(portion={"qty": 2, "unit": "fl oz", "cost": 0.1125, "reason": None}, pconv=None, psoft=[])),
+  ("5b: a stale weight row beside a same-kind oz portion of an lb recipe", PIN(Y(2, "lb", False, 2, "oz"), [W21]),
+   dict(portion={"qty": 2, "unit": "oz", "cost": 0.1125, "reason": None}, pconv=None, psoft=[], own=[[31, False, "qt", "lb"]])),
+  ("5b: no yield -> no asPrice, rows do not match", PIN(None, [W21]),
+   dict(asPrice=None, portion=None, own=[[31, False, "qt", None]])),
+  ("5b: incomplete still returns asPrice", dict(recipeId=104, text=TXT(104), links=RC.LINKS, prices=PRICES(), conversions=[], yield_=Y(2, "qt"), recipeConversions=[]),
+   dict(complete=False, asPrice={"pack_qty": 2, "pack_unit": "qt", "pack_price": 14.735}, own=[])),
+]
 for _n, _i, _w in RECIPE_COSTS:
     _i["yield"] = _i.pop("yield_")
 
@@ -382,6 +421,13 @@ BREAKS = [
     ("a rounded line summed", "out.total += ln.cost;", "out.total += Math.round(ln.cost * 100) / 100;"),
     ("an orphan treated as a current line", "if (!cur[k.line_text + '\\u0000' + Number(k.occurrence)]) out.orphans.push(k);", ""),
     ("an estimated conversion not carried to estimate", "ln.soft.forEach(function (s) { out.soft.push({ input: s, text: ln.text, name: p.name }); });", ""),
+    # Slice 5b
+    ("a recipe conversion applied upside down", "rcv = { from_kind: rc.from_kind, from_qty: Number(rc.from_qty), from_unit: rc.from_unit,\n                        to_qty: Number(rc.to_qty), to_unit: rc.to_unit,",
+     "rcv = { from_kind: rc.from_kind, from_qty: Number(rc.to_qty), from_unit: rc.from_unit,\n                        to_qty: Number(rc.from_qty), to_unit: rc.to_unit,"),
+    ("a stale row still costing after the yield changes kind", "to_qty: Number(rc.to_qty), to_unit: rc.to_unit, estimate: !!rc.estimate };",
+     "to_qty: Number(rc.to_qty), to_unit: mk.unit, estimate: !!rc.estimate };"),
+    ("a stale row still listed as matching", "matches: !!mk && convert(1, c.to_unit, mk.unit) !== null,", "matches: !!mk,"),
+    ("a same-kind portion sent through a conversion", "if (rc && convert(1, pt.unit, mk.unit) === null && pr.reason", "if (rc && pr.reason"),
     ("a renamed line costed", "else if (normName(k.linked_name) !== normName(p.name)) { ln.kind = 'renamed'; ln.was = k.linked_name; ln.now = p.name; }", ""),
 ]
 
@@ -421,6 +467,13 @@ HTML = """<!doctype html><html><head><meta charset="utf-8">
         if ((a === null) !== (b === null) || (b && (a.qty !== b.qty || a.unit !== b.unit || !near(a.cost, b.cost) || a.reason !== b.reason)))
           fail(nm + 'portion ' + JSON.stringify(a) + ', want ' + JSON.stringify(b));
       }
+      if ('pconv' in w) { out.n++; var pc = r.portion && r.portion.conv ? r.portion.conv.id : null; if (pc !== w.pconv) fail(nm + 'portion conv ' + pc + ', want ' + w.pconv); }
+      if ('psoft' in w) { out.n++; if (JSON.stringify(r.portion && r.portion.soft) !== JSON.stringify(w.psoft)) fail(nm + 'portion soft ' + JSON.stringify(r.portion && r.portion.soft) + ', want ' + JSON.stringify(w.psoft)); }
+      if ('pwas' in w) { out.n++; if (r.portion.was !== w.pwas || r.portion.now !== w.pnow) fail(nm + 'portion was/now ' + r.portion.was + '/' + r.portion.now + ', want ' + w.pwas + '/' + w.pnow); }
+      if ('asPrice' in w) { out.n++; var ap = r.asPrice, bp = w.asPrice;
+        if ((ap === null) !== (bp === null) || (bp && (ap.pack_qty !== bp.pack_qty || ap.pack_unit !== bp.pack_unit || !near(ap.pack_price, bp.pack_price)))) fail(nm + 'asPrice ' + JSON.stringify(ap) + ', want ' + JSON.stringify(bp)); }
+      if ('own' in w) { out.n++; var ow = r.ownConversions.map(function(c){ return [c.row.id, c.matches, c.was, c.now]; });
+        if (JSON.stringify(ow) !== JSON.stringify(w.own)) fail(nm + 'ownConversions ' + JSON.stringify(ow) + ', want ' + JSON.stringify(w.own)); }
       out.n++;
       if (r.estimate !== (r.soft.length > 0)) fail(nm + 'estimate does not match soft');
     });

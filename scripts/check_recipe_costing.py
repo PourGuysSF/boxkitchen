@@ -163,8 +163,11 @@ SCENARIOS = ("ok", "fail", "gate", "links", "guards",
              # Slice 4: conversions
              "conv", "convask", "convlost", "convstale", "convoz",
              # Slice 5a: the numbers, Makes and Portion
-             "yield", "ylost", "yreject")
-YIELD_SCEN = '{yield:1,ylost:1,yreject:1}'
+             "yield", "ylost", "yreject",
+             # Slice 5b: a recipe's own conversions
+             "rconv", "rconvask", "rconvlost", "rconvstale")
+YIELD_SCEN = '{yield:1,ylost:1,yreject:1,rconv:1,rconvask:1,rconvlost:1,rconvstale:1}'
+RCONV_SCEN = '{rconv:1,rconvask:1,rconvlost:1,rconvstale:1}'
 CONV_SCEN = '{conv:1,convask:1,convlost:1,convstale:1,convoz:1}'
 CONV_OLD_SCEN = '{convask:1,convstale:1,convoz:1}'
 
@@ -182,6 +185,13 @@ BREAKS = [
      "else if(r.costed+r.skipped>0){started++;st=esc(soFarText(r,n));if(r.perYield!==null)per=esc(perText(r));}", ("yield",)),
     ("a per-unit figure on the recipe while incomplete", "h+='<div class=\"rc-total-note\">Cost per '",
      "h+=(r.perYield!==null?'<div class=\"rc-total-per\">'+esc(perText(r))+'</div>':'')+'<div class=\"rc-total-note\">Cost per '", ("yield",)),
+    # Slice 5b
+    ("the recipe-conversion double-tap guard removed", "if(rconvSaving||!rcv)return;",
+     "if(!rcv)return;rconvSaving=false;document.getElementById('rcvSave').disabled=false;", ("rconv",)),
+    ("the recipe-conversion ask skipped", "if(ask){showRconvAsk(ask);return;}", "", ("rconvask",)),
+    ("a pre-filled recipe-conversion answer", "document.getElementById('rcvQty').value='';", "document.getElementById('rcvQty').value='2.1';", ("rconv", "rconvask")),
+    ("a portion figure while incomplete", "portion: costs through '+esc(rconvText(pt.conv))+' as made, and shows when every line is costed",
+     "portion: '+portionMoney(pt.cost)+' · costs through '+esc(rconvText(pt.conv))+' as made, and shows when every line is costed", ("rconv",)),
     ("a rounded line summed (assets/recipe-math.js)", "out.total += ln.cost;",
      "out.total += Math.round(ln.cost * 100) / 100;", ("yield",), "assets/recipe-math.js"),
 ]
@@ -212,17 +222,26 @@ HARNESS = r"""
   /* Slice 5a: Pasta Salad complete through a measured conversion (no estimate),
      Mac & Cheese started; noodles at $30.09 so each Pasta line has a
      fraction of a cent that only the unrounded sum carries ($1.8054) */
-  var YS=YIELD_SCEN[SCEN];
+  var YS=YIELD_SCEN[SCEN],RS=RCONV_SCEN[SCEN];
   if(YS){ROWS=ROWS.concat([__PASTA__]);LINKS=__LINKS_CONV__;
     CONVS=[__CONV_OLD__].map(function(c){c.estimate=false;return c;});
     COSTS=COSTS.map(function(c){if(c.id!==4)return c;c=JSON.parse(JSON.stringify(c));c.pack_price=30.09;return c;});}
+  /* Slice 5b: Pasta Salad made by the qt with an oz portion; Mac & Cheese
+     (incomplete) the same; stored rows per scenario */
+  function YR(rid,q,u,pq,pu){return {id:600+rid,location:'Tempest',recipe_id:rid,yield_qty:q,yield_unit:u,yield_estimate:false,portion_qty:pq,portion_unit:pu,updated_at:'2026-11-01T00:00:00Z'};}
+  var RCROWS=[];
+  if(RS){
+    if(SCEN==='rconvstale')RCROWS=[{id:800,location:'Tempest',recipe_id:106,from_kind:'each',from_qty:8,from_unit:'each',to_qty:1,to_unit:'qt',estimate:true,note:'scooped',updated_at:'2026-11-01T00:00:00Z'}];
+    if(SCEN==='rconvask')RCROWS=[{id:801,location:'Tempest',recipe_id:106,from_kind:'weight',from_qty:2.1,from_unit:'lb',to_qty:1,to_unit:'qt',estimate:true,note:'cooled',updated_at:'2026-11-01T00:00:00Z'}];
+  }
   /* a pack re-entered: in another kind (lb -> case), or within its kind (lb -> oz) */
   if(SCEN==='convstale'||SCEN==='convoz')COSTS=COSTS.map(function(c){
     if(c.id!==4)return c;c=JSON.parse(JSON.stringify(c));
     if(SCEN==='convstale'){c.pack_qty=1;c.pack_unit='case';}else{c.pack_qty=320;c.pack_unit='oz';}return c;});
   var convs=JSON.parse(JSON.stringify(CONVS)), nextConvId=950;
   var server=JSON.parse(JSON.stringify(LINKS)), nextId=500, loads=0;
-  var H=window.__h={scen:SCEN,reqs:[],writes:[],bad:[],fails:[],log:[],nextWrite:[],nextGet:[],nextConvGet:[],held:[],server:server,convs:convs,checks:[],yields:[]};
+  var H=window.__h={scen:SCEN,reqs:[],writes:[],bad:[],fails:[],log:[],nextWrite:[],nextGet:[],nextConvGet:[],held:[],server:server,convs:convs,checks:[],yields:[],rconvs:RCROWS};
+  if(RS)H.yields=SCEN==='rconvstale'?[YR(106,1,'qt',1,'each')]:[YR(106,1,'qt',2,'oz'),YR(104,2,'qt',2,'oz')];
   try{ if(SCEN==='gate')sessionStorage.removeItem('boxkitchen_mgr'); else sessionStorage.setItem('boxkitchen_mgr','1'); }catch(e){}
   function param(u,k){var m=new RegExp('[?&]'+k+'=eq\\.([^&]*)').exec(u);return m?decodeURIComponent(m[1]):null;}
   /* ingredient_conversions as the database holds it: one row per
@@ -247,7 +266,19 @@ HARNESS = r"""
     else{row={id:nextYieldId++};for(var k2 in b)row[k2]=b[k2];H.yields.push(row);}
     return JSON.parse(JSON.stringify(row));
   }
+  /* recipe_conversions as the database holds it: one row per (recipe_id,
+     from_kind), the table's checks enforced */
+  var nextRconvId=850;
+  function applyRconv(w){
+    var b=w.body,row=null;
+    if(!(b.from_qty>0&&b.to_qty>0&&String(b.from_kind||'').trim()&&String(b.from_unit||'').trim()&&String(b.to_unit||'').trim()))H.checks.push('recipe conversion check failed: '+JSON.stringify(b));
+    for(var i=0;i<H.rconvs.length;i++)if(Number(H.rconvs[i].recipe_id)===b.recipe_id&&H.rconvs[i].from_kind===b.from_kind)row=H.rconvs[i];
+    if(row){for(var k in b)row[k]=b[k];}
+    else{row={id:nextRconvId++};for(var k2 in b)row[k2]=b[k2];H.rconvs.push(row);}
+    return JSON.parse(JSON.stringify(row));
+  }
   function apply(w){
+    if(/recipe_conversions\?/.test(w.u))return applyRconv(w);
     if(/ingredient_conversions\?/.test(w.u))return applyConv(w);
     if(/recipe_yields\?/.test(w.u))return applyYield(w);
     if(w.m==='POST'){
@@ -271,7 +302,7 @@ HARNESS = r"""
     if(self.m!=='GET'){
       var w={m:self.m,u:self.u,body:body?JSON.parse(body):null,prefer:self.hdr.Prefer||''};
       H.writes.push(w);
-      var okTable=YS?/\/rest\/v1\/recipe_yields\?/.test(self.u)&&self.m==='POST':CS?/\/rest\/v1\/ingredient_conversions\?/.test(self.u)&&self.m==='POST':/\/rest\/v1\/recipe_lines\?/.test(self.u);
+      var okTable=RS?/\/rest\/v1\/(recipe_yields|recipe_conversions)\?/.test(self.u)&&self.m==='POST':YS?/\/rest\/v1\/recipe_yields\?/.test(self.u)&&self.m==='POST':CS?/\/rest\/v1\/ingredient_conversions\?/.test(self.u)&&self.m==='POST':/\/rest\/v1\/recipe_lines\?/.test(self.u);
       if(READ_ONLY[SCEN]||self.m==='DELETE'||!okTable){H.bad.push(self.m+' '+self.u);setTimeout(function(){self.onerror&&self.onerror();},5);return;}
       var fate=H.nextWrite.shift()||'ok';
       function answer(){var row=apply(w);self.status=self.m==='POST'?201:200;self.responseText=JSON.stringify(row?[row]:[]);self.onload&&self.onload();}
@@ -302,6 +333,8 @@ HARNESS = r"""
           var ci=param(self.u,'ingredient_cost_id'),fk=param(self.u,'from_kind');
           return (ci===null||Number(c.ingredient_cost_id)===Number(ci))&&(fk===null||c.from_kind===fk);});
         rows=JSON.parse(JSON.stringify(rows));
+      }else if(t==='recipe_conversions'){
+        rows=JSON.parse(JSON.stringify(H.rconvs.filter(function(c){var ri=param(self.u,'recipe_id'),fk=param(self.u,'from_kind');return (ri===null||Number(c.recipe_id)===Number(ri))&&(fk===null||c.from_kind===fk);})));
       }else if(t==='recipe_yields'){
         rows=JSON.parse(JSON.stringify(H.yields.filter(function(y){var ri=param(self.u,'recipe_id');return ri===null||Number(y.recipe_id)===Number(ri);})));
       }else rows={Recipes:ROWS,ingredient_costs:COSTS,order_items:ORDERS}[t];
@@ -314,7 +347,7 @@ HARNESS = r"""
   window.XMLHttpRequest=X;
 })();
 </script>
-""".replace("GUARDS_SCEN", '{guards:1,oldlink:1,oldfail:1,dismiss:1}').replace("CONV_OLD_SCEN", CONV_OLD_SCEN).replace("CONV_SCEN", CONV_SCEN).replace("YIELD_SCEN", YIELD_SCEN)
+""".replace("RCONV_SCEN", RCONV_SCEN).replace("GUARDS_SCEN", '{guards:1,oldlink:1,oldfail:1,dismiss:1}').replace("CONV_OLD_SCEN", CONV_OLD_SCEN).replace("CONV_SCEN", CONV_SCEN).replace("YIELD_SCEN", YIELD_SCEN)
 
 
 RUNNER = r"""
@@ -380,7 +413,7 @@ setTimeout(function(){
       ok(/Saute · not started · 7 lines$/.test(txt(rows[2]&&rows[2].querySelector('.ing-pack'))),'list: Mac & Cheese shows its 7 lines');
       ok(parseFloat(getComputedStyle(rows[0]).height)>=44,'css: a recipe row is a 44px tap target');
       var tabs=H.reqs.map(function(q){return (/\/rest\/v1\/(\w+)\?/.exec(q.u)||[])[1];}).sort().join(',');
-      ok(tabs==='Recipes,ingredient_conversions,ingredient_costs,order_items,recipe_lines,recipe_yields','read: Recipes, the price list, the order guide, recipe_lines, the conversions and the yields, once each; got '+tabs);
+      ok(tabs==='Recipes,ingredient_conversions,ingredient_costs,order_items,recipe_conversions,recipe_lines,recipe_yields','read: Recipes, the price list, the order guide, recipe_lines, the conversions, the yields and the recipe conversions, once each; got '+tabs);
       ok(/select=id,name,category,station,status,ingredients(&|$)/.test((H.reqs[0]||{}).u),'read: Recipes select= names the columns');
       H.reqs.forEach(function(q){
         ok(/[?&]select=[a-z_,]+(&|$)/.test(q.u)&&!/select=\*/.test(q.u),'read: select= names the columns: '+q.u.split('?')[0]);
@@ -1027,6 +1060,180 @@ setTimeout(function(){
       });
     }
 
+
+    /* ---- Slice 5b: a recipe's own conversions ---- */
+    function rPosts(){return H.writes.filter(function(w){return /recipe_conversions\?/.test(w.u);});}
+    function rcvShown(){return document.getElementById('rconvModal').classList.contains('show');}
+    function rcvType(q,u){var e=document.getElementById('rcvQty');e.value=q;if(u!==undefined)document.getElementById('rcvToUnit').value=u;showRconvState();}
+    function rcvAsk(){return shown(document.getElementById('rcvAsk'))?txt(document.getElementById('rcvAskText')):'';}
+    function rconvList(){var el=document.getElementById('rcRconvs');return el?[].map.call(el.children,kids).join(' '):'';}
+    function portionLine(){return kids(document.querySelector('#rcTotal .rc-portion'));}
+    function portionBtn(){return document.querySelector('#rcTotal .rc-portion button');}
+    function listBtn(i){return document.querySelectorAll('#rcRconvs .rc-rconv button')[i||0];}
+    function rcvVal(id){return document.getElementById(id).value;}
+    function checkRconvPayload(w,want,label){
+      var b=(w||{}).body||{};
+      ok(JSON.stringify(Object.keys(b).sort())==='["estimate","from_kind","from_qty","from_unit","location","note","recipe_id","to_qty","to_unit","updated_at"]',label+': exactly the ten fields; got '+JSON.stringify(Object.keys(b).sort()));
+      ok(/\/rest\/v1\/recipe_conversions\?on_conflict=recipe_id,from_kind$/.test((w||{}).u||''),label+': POST recipe_conversions?on_conflict=recipe_id,from_kind; got '+(w||{}).u);
+      ok(/resolution=merge-duplicates/.test((w||{}).prefer||''),label+': Prefer resolution=merge-duplicates');
+      ok(b.location==='Tempest',label+': location Tempest');
+      ok(b.to_qty===1,label+': to_qty 1 (the yield side)');
+      ok(typeof b.updated_at==='string'&&!isNaN(Date.parse(b.updated_at)),label+': the page sends updated_at');
+      for(var k in want)ok(b[k]===want[k],label+': '+k+' = '+JSON.stringify(want[k])+', got '+JSON.stringify(b[k]));
+    }
+    function onlyRconvWrites(label){ok(rPosts().length&&H.writes.filter(function(w){return !/recipe_yields\?/.test(w.u);}).every(function(w){return /recipe_conversions\?/.test(w.u)&&w.m==='POST';}),label+': the conversion window writes recipe_conversions only, by POST');}
+
+    if(H.scen==='rconv'){
+      step(function(){
+        ok(rowPer('Pasta Salad')==='$1.81 / qt','rconv: before, the list shows no portion money for an oz portion; got '+JSON.stringify(rowPer('Pasta Salad')));
+        openRecipe(106);
+        ok(/^portion: needs a conversion — Pasta Salad is made by the qt Set conversion$/.test(portionLine()),'rconv: the portion needs a conversion, with Set conversion; got '+JSON.stringify(portionLine()));
+        ok(!!document.getElementById('rcAddConv'),'rconv: ＋ Add a conversion shows when Makes is set');
+        portionBtn().click();
+        ok(rcvShown()&&!document.getElementById('convModal').classList.contains('show'),'rconv: Set conversion opens the recipe conversion window alone');
+        ok(txt(document.getElementById('rcvTitle'))==='Set conversion','rconv: titled Set conversion');
+        ok(rcvVal('rcvQty')==='','rconv: the answer box opens empty on Set');
+        ok(rcvVal('rcvFromUnit')==='qt'&&rcvVal('rcvToUnit')==='oz','rconv: asks about 1 qt, answered in oz (the portion unit)');
+        ok(txt(document.getElementById('rcvQ'))==='How much does'&&txt(document.getElementById('rcvOf'))==='of Pasta Salad weigh?','rconv: the weight question');
+        ok(txt(document.getElementById('rcvUsed'))==="Used for this recipe's portion (2 oz).",'rconv: used for the portion; got '+JSON.stringify(txt(document.getElementById('rcvUsed'))));
+        ok([].every.call(document.getElementById('rcvToUnit').options,function(o){return !o.value||RecipeMath.measureOf(o.value)!=='volume';}),'rconv: the answer offers no unit of the yield kind');
+        ok(document.getElementById('rcvSave').disabled,'rconv: Save is off with no answer');
+        rcvType('0');ok(document.getElementById('rcvSave').disabled,'rconv: zero cannot be saved');
+        rcvType('2.1','lb');ok(!document.getElementById('rcvSave').disabled,'rconv: a real answer can');
+        H.nextWrite.push('hang');
+        document.getElementById('rcvSave').click();document.getElementById('rcvSave').click();saveRconv();writeRconv();
+      });
+      step(function(){
+        ok(rPosts().length===1,'rconv: a double tap (and direct calls) make one write, got '+rPosts().length);
+        ['rcvFromUnit','rcvQty','rcvToUnit','rcvEst','rcvNote','rcvCancel','rcvSave'].forEach(function(id){ok(document.getElementById(id).disabled,'rconv: '+id+' locked in flight');});
+        closeRconv();ok(rcvShown(),'rconv: cannot be closed while saving');
+        H.release();
+      });
+      step(function(){
+        checkRconvPayload(rPosts()[0],{recipe_id:106,from_kind:'weight',from_qty:2.1,from_unit:'lb',to_unit:'qt',estimate:false,note:null},'rconv payload');
+        ok(H.rconvs.length===1,'rconv: one row');
+        ok(!rcvShown()&&/Conversion saved/.test(toast()),'rconv: saved, closed, says so; got '+JSON.stringify(toast()));
+        ok(perTxt()==='$1.81 / qt · $0.11 / 2 oz portion · via 1 qt = 2.1 lb as made','rconv: an oz portion of a qt recipe costs to the cent ($0.1075); got '+JSON.stringify(perTxt()));
+        ok(rconvList()==='1 qt = 2.1 lb as made Change ＋ Add a conversion','rconv: listed under Makes; got '+JSON.stringify(rconvList()));
+        ok(!/estimate/.test(totalTxt()),'rconv: no estimate');
+        closeRecipe();
+        ok(rowPer('Pasta Salad')==='$1.81 / qt · $0.11 / 2 oz portion · via 1 qt = 2.1 lb as made','rconv: and on the list; got '+JSON.stringify(rowPer('Pasta Salad')));
+        openRecipe(104);
+        document.getElementById('rcAddConv').click();
+        ok(txt(document.getElementById('rcvTitle'))==='Add a conversion'&&rcvVal('rcvQty')===''&&rcvVal('rcvToUnit')==='','rconv: Add opens empty, no unit picked');
+        ok(txt(document.getElementById('rcvOf'))==='of Mac & Cheese?','rconv: a neutral question before a unit is picked');
+        rcvType('2');ok(document.getElementById('rcvSave').disabled,'rconv: no unit, no Save');
+        rcvType('2','lb');document.getElementById('rcvNote').value='  cooled ';
+        document.getElementById('rcvSave').click();
+      });
+      step(function(){
+        checkRconvPayload(rPosts()[1],{recipe_id:104,from_kind:'weight',from_qty:2,from_unit:'lb',to_unit:'qt',note:'cooled'},'rconv payload (Mac)');
+        ok(H.rconvs.length===2,'rconv: another recipe, another row');
+        ok(portionLine()==='portion: costs through 1 qt = 2 lb as made, and shows when every line is costed','rconv: incomplete - says how it will cost; got '+JSON.stringify(portionLine()));
+        ok(!/\$/.test(portionLine())&&!document.querySelector('#rcTotal .rc-total-per'),'rconv: no portion figure while incomplete');
+        closeRecipe();openRecipe(106);
+        document.getElementById('rcAddConv').click();
+        rcvType('','oz');
+        ok(txt(document.getElementById('rcvTitle'))==='Change conversion'&&txt(document.getElementById('rcvWas'))==='Was: 1 qt = 2.1 lb as made','rconv: Add with a kind that has a row becomes a Change; got '+JSON.stringify(txt(document.getElementById('rcvTitle'))));
+        ok(rcvVal('rcvQty')==='','rconv: the answer box stays empty');
+        closeRconv();
+        onlyRconvWrites('rconv');
+      });
+    }
+
+    if(H.scen==='rconvask'){
+      step(function(){
+        openRecipe(106);
+        ok(rconvList()==='1 qt = 2.1 lb as made · estimate Change ＋ Add a conversion','rconvask: an estimated row is marked; got '+JSON.stringify(rconvList()));
+        ok(/ · via 1 qt = 2\.1 lb as made · estimate$/.test(perTxt()),'rconvask: the portion is marked estimate; got '+JSON.stringify(perTxt()));
+        ok(/Includes an estimate: the recipe's conversion$/.test(totalTxt()),'rconvask: names the recipe conversion; got '+JSON.stringify(totalTxt()));
+        listBtn(0).click();
+        ok(txt(document.getElementById('rcvTitle'))==='Change conversion','rconvask: Change');
+        ok(rcvVal('rcvQty')==='','rconvask: the answer box opens EMPTY on Change');
+        ok(document.getElementById('rcvEst').checked&&rcvVal('rcvNote')==='cooled'&&rcvVal('rcvToUnit')==='lb','rconvask: estimate and note carry over on Change');
+        rcvType('21');saveRconv();
+        ok(rcvAsk()==="That's 10× the old conversion (1 qt = 2.1 lb). Save anyway?",'rconvask: 10x heavier asks as 10x; got '+JSON.stringify(rcvAsk()));
+        ok(!shown(document.getElementById('rcvBtns')),'rconvask: Save/Cancel hidden while asking');
+        rcvType('20');ok(rcvAsk()===''&&shown(document.getElementById('rcvBtns')),'rconvask: changing the number takes the ask away');
+        rcvType('21');saveRconv();document.getElementById('rcvAskBack').click();
+      });
+      step(function(){
+        ok(rPosts().length===0&&rcvAsk()===''&&rcvShown(),'rconvask: Go back writes nothing and keeps the window');
+        rcvType('0.21');saveRconv();
+        ok(rcvAsk()==="That's about a 10× drop from the old conversion (1 qt = 2.1 lb). Save anyway?",'rconvask: 1/10 asks; got '+JSON.stringify(rcvAsk()));
+        document.getElementById('rcvAskBack').click();
+        rcvType('18.9');saveRconv();
+        ok(rcvAsk()==='','rconvask: 9x does not ask');
+      });
+      step(function(){
+        checkRconvPayload(rPosts()[0],{recipe_id:106,from_kind:'weight',from_qty:18.9,from_unit:'lb',to_unit:'qt',estimate:true,note:'cooled'},'rconvask payload');
+        ok(H.rconvs.length===1,'rconvask: same row');
+        listBtn(0).click();rcvType('189');saveRconv();
+        ok(/^That's 10×/.test(rcvAsk()),'rconvask: asks again');
+        document.getElementById('rcvAskYes').click();
+      });
+      step(function(){
+        ok(rPosts().length===2&&rPosts()[1].body.from_qty===189,'rconvask: Save anyway saves');
+        ok(H.rconvs.length===1&&Number(H.rconvs[0].from_qty)===189,'rconvask: still one row');
+        onlyRconvWrites('rconvask');
+      });
+    }
+
+    if(H.scen==='rconvlost'){
+      step(function(){
+        openRecipe(106);portionBtn().click();rcvType('2.1','lb');
+        H.nextWrite.push('drop');document.getElementById('rcvSave').click();
+      });
+      step(function(){
+        ok(H.rconvs.length===0,'rconvlost: a dropped write wrote nothing');
+        ok(/Could not confirm the save\. Tap Save to try again — it cannot make a second row\./.test(toast()),'rconvlost: says it could not confirm; got '+JSON.stringify(toast()));
+        ok(rcvShown()&&!document.getElementById('rcvSave').disabled,'rconvlost: the window stays, unlocked');
+        H.nextWrite.push('lost');document.getElementById('rcvSave').click();
+      });
+      step(function(){
+        ok(rPosts().length===2&&H.rconvs.length===1,'rconvlost: retry, lost answer read back - one row, got '+H.rconvs.length);
+        ok(!rcvShown()&&/Conversion saved/.test(toast()),'rconvlost: the read-back confirms it');
+        listBtn(0).click();rcvType('2.5');
+        H.nextWrite.push('reject');document.getElementById('rcvSave').click();
+      });
+      step(function(){
+        ok(/Not saved — the server refused it\. Nothing changed\./.test(toast()),'rconvlost: a refusal says so; got '+JSON.stringify(toast()));
+        ok(Number(H.rconvs[0].from_qty)===2.1&&rcvShown(),'rconvlost: a refused write writes nothing');
+        closeRconv();
+        onlyRconvWrites('rconvlost');
+      });
+    }
+
+    if(H.scen==='rconvstale'){
+      step(function(){
+        openRecipe(106);
+        ok(perTxt()==='$1.81 / qt · $0.23 / 1 each portion · via 1 qt = 8 each as made · estimate','rconvstale: a count portion (an estimated row) through a count row; got '+JSON.stringify(perTxt()));
+        document.getElementById('rcMakesEdit').click();
+        ymSet('1','gal','1','each');
+        ok(txt(document.getElementById('ymNote'))==='','rconvstale: a change within the kind (qt -> gal) shows no notice');
+        ymSet('2','lb','1','each');
+        ok(txt(document.getElementById('ymNote'))==='This recipe has a conversion tied to qt (1 qt = 8 each). Making it by the lb stops that conversion counting until you fix it.','rconvstale: a kind change warns in words; got '+JSON.stringify(txt(document.getElementById('ymNote'))));
+        ok(!document.getElementById('ymSave').disabled,'rconvstale: the notice never blocks Save');
+        document.getElementById('ymSave').click();
+      });
+      step(function(){
+        ok(rconvList()==='1 qt = 8 each · no longer matches the yield — was qt, now lb Fix conversion ＋ Add a conversion','rconvstale: the row no longer matches; got '+JSON.stringify(rconvList()));
+        ok(portionLine()==='portion: conversion no longer matches — was qt, now lb Fix conversion','rconvstale: the portion says so; got '+JSON.stringify(portionLine()));
+        ok(perTxt()==='$0.90 / lb','rconvstale: it counts for nothing - no portion figure; got '+JSON.stringify(perTxt()));
+        portionBtn().click();
+        ok(txt(document.getElementById('rcvTitle'))==='Fix conversion'&&rcvVal('rcvQty')===''&&!document.getElementById('rcvEst').checked,'rconvstale: Fix opens empty, the estimate not carried');
+        ok(rcvVal('rcvFromUnit')==='lb'&&rcvVal('rcvToUnit')==='each'&&txt(document.getElementById('rcvQ'))==='How many are in','rconvstale: asks how many in 1 lb');
+        rcvType('4');saveRconv();
+        ok(rcvAsk()==='','rconvstale: a Fix across kinds does not ask');
+      });
+      step(function(){
+        checkRconvPayload(rPosts()[0],{recipe_id:106,from_kind:'each',from_qty:4,from_unit:'each',to_unit:'lb',estimate:false,note:null},'rconvstale payload');
+        ok(H.rconvs.length===1&&H.rconvs[0].id===800,'rconvstale: Fix overwrites the same key');
+        ok(perTxt()==='$0.90 / lb · $0.23 / 1 each portion · via 1 lb = 4 each as made','rconvstale: costs again; got '+JSON.stringify(perTxt()));
+        onlyRconvWrites('rconvstale');
+      });
+    }
+
     if(steps.length){
       H.async=true;
       (function run(i){
@@ -1052,12 +1259,13 @@ setTimeout(function(){
     }
   }catch(e){H.fails.push('threw: '+e);}
   H.finish=function(){
-    if(H.scen==='fail')ok(H.reqs.length===12,'fail: Try again reads all six again, got '+H.reqs.length+' requests');
+    if(H.scen==='fail')ok(H.reqs.length===14,'fail: Try again reads all seven again, got '+H.reqs.length+' requests');
     if(!H.async){
       ok(H.writes.length===0,'writes: a read-only scenario makes no request other than a GET, got '+JSON.stringify(H.writes.map(function(w){return w.m+' '+w.u;})));
       ok(H.reqs.every(function(q){return q.m==='GET';}),'writes: every request is a GET');
     }
-    ok(H.bad.length===0,'writes: only the table this window may write (recipe_lines, ingredient_conversions from the conversion window, recipe_yields from Makes), never DELETE; got '+JSON.stringify(H.bad));
+    ok(H.bad.length===0,'writes: only the table this window may write (recipe_lines, ingredient_conversions from the conversion window, recipe_yields from Makes), never DELETE (recipe_conversions from its window); got '+JSON.stringify(H.bad));
+    ok(H.rconvs.every(function(y){return H.rconvs.filter(function(z){return Number(z.recipe_id)===Number(y.recipe_id)&&z.from_kind===y.from_kind;}).length===1;}),'writes: one recipe_conversions row per recipe and kind');
     ok(H.yields.every(function(y){return H.yields.filter(function(z){return Number(z.recipe_id)===Number(y.recipe_id);}).length===1;}),'writes: one recipe_yields row per recipe');
     ok(H.checks.length===0,'writes: every conversion passes the table checks; got '+JSON.stringify(H.checks));
     ok(H.writes.every(function(w){return w.m!=='DELETE';}),'writes: nothing is ever deleted');
@@ -1187,8 +1395,8 @@ def main():
         if os.environ.get("CI"):
             sys.exit("check_recipe_costing: --live is local only, never in CI")
         rows = fetch_live()
-        want_r = int(os.environ.get("LIVE_RECIPES", "45"))
-        want_l = int(os.environ.get("LIVE_LINES", "352"))
+        want_r = int(os.environ.get("LIVE_RECIPES", "47"))
+        want_l = int(os.environ.get("LIVE_LINES", "371"))
         want_h = int(os.environ.get("LIVE_HEADERS", "13"))
         live = {"recipes": want_r, "lines": want_l, "headers": want_h,
                 "ids": [r["id"] for r in rows if r.get("status") != "archived"],
