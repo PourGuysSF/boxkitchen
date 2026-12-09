@@ -44,7 +44,10 @@ SCENARIOS = ("gate", "empty", "loadfail", "list", "create", "createlost",
              "createdrop", "createblind", "edit", "validate", "drop", "restore",
              "unsaved", "busy", "editlost", "editdrop", "fonts",
              # Slice 2: lines from the price list
-             "lview", "lpick", "ladd", "ledit", "llost", "lbusy")
+             "lview", "lpick", "ladd", "ledit", "llost", "lbusy",
+             # Slice 3: guesses and house recipes
+             "lsql", "ldone", "lguess", "lrecipe", "lestimate", "lrdel", "lrfail",
+             "llink", "lswitch", "lmix", "llost3")
 
 
 def find_chrome():
@@ -98,18 +101,30 @@ ORDER_ITEMS = [o(101, "Shredded jack cheese", "Cooks Produce"), o(102, "Olive oi
                o(106, "Toasted sesame oil", "Birite"),      # renamed: was "Sesame oil"
                o(107, "Saffron", "Birite"),                 # a price row with no price
                o(108, "Rice wine vinegar", "Birite"),       # no price row at all
-               o(109, "Halloumi", "Birite"), o(110, "Kosher salt", "Birite")]
+               o(109, "Halloumi", "Birite"), o(110, "Kosher salt", "Birite"),
+               o(111, "Butter", "Cooks Produce"), o(112, "Parmesan", "Cooks Produce")]
 COSTS = [c(1, "x", 5, "lb", 20, 101), c(2, "x", 1, "gal", 32, 102), c(3, "x", 15, "dozen", 45, 103),
          c(4, "x", 30, "bunch", 15, 104), c(5, "Old butter", 1, "lb", 6, None, False),
          c(6, "x", 1, "qt", 12, 106), c(7, "x", 1, "oz", None, 107), c(9, "x", 2, "lb", 16, 109),
-         c(10, "x", 1000, "g", 4, 110)]
+         c(10, "x", 1000, "g", 4, 110),
+         # Slice 3's Done-when twins: the same prices a guess will carry
+         c(11, "x", 1, "lb", 14, 111), c(12, "x", 10, "lb", 54.05, 112)]
 
-def ln(i, draft, pos, cost=None, qty=None, unit=None, linked=None, own=None, skip=False, note=None):
+# Slice 3: Recipes (no active column; archive is status). 99 is a deleted one.
+def rc(i, name, category, status="active"):
+    return {"id": i, "name": name, "category": category, "status": status, "location": "Tempest"}
+
+RECIPES = [rc(201, "Squash Aioli", "Sauce"), rc(202, "Garlic Confit", "Sauce"),
+           rc(203, "Old Pesto", "Sauce", "archived"), rc(204, "Romesco", "Sauce"),
+           rc(205, "Chimichurri", None)]
+
+def ln(i, draft, pos, cost=None, qty=None, unit=None, linked=None, own=None, skip=False, note=None,
+       recipe=None, est=None, gq=None, gu=None, gp=None):
     return {"id": "11111111-0000-4000-8000-%012d" % i, "location": "Tempest",
             "draft_id": "00000000-0000-4000-8000-%012d" % draft, "position": pos, "qty": qty,
-            "unit": unit, "ingredient_cost_id": cost, "sub_recipe_id": None, "own_name": own,
-            "skip": skip, "guess_pack_qty": None, "guess_pack_unit": None, "guess_pack_price": None,
-            "estimate_cost": None, "linked_name": linked, "component": None, "note": note,
+            "unit": unit, "ingredient_cost_id": cost, "sub_recipe_id": recipe, "own_name": own,
+            "skip": skip, "guess_pack_qty": gq, "guess_pack_unit": gu, "guess_pack_price": gp,
+            "estimate_cost": est, "linked_name": linked, "component": None, "note": note,
             "active": True, "created_at": "2026-11-19T10:00:%02dZ" % i,
             "updated_at": "2026-11-19T10:00:00Z"}
 
@@ -138,7 +153,32 @@ LINES = [
     ln(33, 11, 3, 10, 1.5, "g", "Kosher salt"),
 ]
 LINES[5]["active"] = False
-EXTRA_DRAFTS = [d(10, "Batch Soup", "idea", None, 4), d(11, "Seasoning", "idea")]
+# Slice 3.
+# Guess Test (12): the Done-when twins (guess vs real price, same cent), a guess
+#   with no guess yet, and two saved guesses to link.
+# Recipe Test (13): an estimate, a deleted recipe, a renamed one, an archived one.
+# Mix (14, makes 4): price $4.00 + guess $0.875 + estimates $1.125 and $1.00
+#   + a skip = $7.00 batch -> $1.75 a plate.
+LINES += [
+    ln(51, 12, 1, own="Butter guess", qty=1, unit="oz", gq=1, gu="lb", gp=14),
+    ln(52, 12, 2, 11, 1, "oz", "Butter"),
+    ln(53, 12, 3, own="Parm guess", qty=3, unit="oz", gq=10, gu="lb", gp=54.05),
+    ln(54, 12, 4, 12, 3, "oz", "Parmesan"),
+    ln(55, 12, 5, own="Mystery spice", qty=1, unit="tsp"),
+    ln(56, 12, 6, own="Chimichurri", qty=2, unit="oz", gq=1, gu="lb", gp=14, note="spooned"),
+    ln(57, 12, 7, own="Butter", qty=1, unit="oz"),
+    ln(61, 13, 1, qty=2, unit="oz", recipe=201, linked="Squash Aioli", est=0.4),
+    ln(62, 13, 2, qty=1, unit="oz", recipe=99, linked="Gone Sauce", est=0.5),
+    ln(63, 13, 3, qty=1, unit="oz", recipe=204, linked="Romesco Sauce", est=0.3),
+    ln(64, 13, 4, qty=1, unit="oz", recipe=203, linked="Old Pesto", est=0.2),
+    ln(71, 14, 1, 1, 16, "oz", "Shredded jack cheese"),
+    ln(72, 14, 2, own="Calabrian chili crisp", qty=1, unit="oz", gq=1, gu="lb", gp=14),
+    ln(73, 14, 3, qty=2, unit="oz", recipe=201, linked="Squash Aioli", est=1.125),
+    ln(74, 14, 4, qty=1, unit="oz", recipe=202, linked="Garlic Confit", est=1),
+    ln(75, 14, 5, own="Salt to taste", skip=True),
+]
+EXTRA_DRAFTS = [d(10, "Batch Soup", "idea", None, 4), d(11, "Seasoning", "idea"),
+                d(12, "Guess Test", "idea"), d(13, "Recipe Test", "idea"), d(14, "Mix", "idea", None, 4)]
 
 GATE_RE = re.compile(r"window\.location\.replace\('index\.html'\)")
 
@@ -150,16 +190,18 @@ HARNESS = r"""
   var FX=__FIXTURES__;
   var reqs=[],deferred=[];
   var T={menu_drafts:(SCEN==='empty'||SCEN==='create'||SCEN==='createlost'||SCEN==='createdrop'||SCEN==='createblind')?[]:FX.drafts,
-         menu_draft_lines:SCEN.charAt(0)==='l'&&SCEN!=='list'&&SCEN!=='loadfail'?FX.lines:[],ingredient_costs:FX.costs,order_items:FX.orderItems};
+         menu_draft_lines:SCEN.charAt(0)==='l'&&SCEN!=='list'&&SCEN!=='loadfail'?FX.lines:[],ingredient_costs:FX.costs,order_items:FX.orderItems,Recipes:FX.recipes};
   if(SCEN.charAt(0)==='l'&&SCEN!=='list'&&SCEN!=='loadfail')T.menu_drafts=T.menu_drafts.concat(FX.extraDrafts);
   if(SCEN!=='gate')sessionStorage.setItem('boxkitchen_mgr','1');else sessionStorage.removeItem('boxkitchen_mgr');
   window.__h={scen:SCEN,reqs:reqs,fails:[],log:[],tables:T,confirmMsgs:[],confirmReturn:true,refused:[],
     next:[],        /* read fates, in order: 'err' no answer */
+    failRead:{},    /* table -> true: every read of it gets no answer */
     nextWrite:[]};  /* write fates: 'e500' nothing written; 'lost' written, no answer;
                        'drop' not written, no answer; 'defer' answer held */
   if(SCEN==='loadfail')window.__h.next.push('err');
+  if(SCEN==='lrfail')window.__h.failRead.Recipes=true;   /* before the page script loads */
   function clone(x){return JSON.parse(JSON.stringify(x));}
-  function table(u){var m=u.match(/\/rest\/v1\/([a-z_]+)/);return m?m[1]:'';}
+  function table(u){var m=u.match(/\/rest\/v1\/([A-Za-z_]+)/);return m?m[1]:'';}
   function query(u){var q={},s=u.split('?')[1]||'';s.split('&').forEach(function(kv){var i=kv.indexOf('=');if(i>0)q[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1));});return q;}
   function find(id){for(var i=0;i<T.menu_drafts.length;i++)if(T.menu_drafts[i].id===id)return T.menu_drafts[i];return null;}
   /* the table's own checks, as Postgres would answer them (400 = refused) */
@@ -258,6 +300,7 @@ HARNESS = r"""
     var t=table(u),q=query(u);
     if(!T[t])return {status:403,text:'{"message":"harness: '+t+' is not this page\'s table"}'};
     if(m==='GET'){
+      if(window.__h.failRead[t])return {err:true};
       var plan=window.__h.next.shift();
       if(plan==='err')return {err:true};
       return {status:200,text:JSON.stringify(read(t,q))};
@@ -283,6 +326,7 @@ HARNESS = r"""
     setTimeout(function(){deliver(r);},0);
   };
   window.XMLHttpRequest=Fake;
+  window.__h.lineWrite=lineWrite;window.__h.lineValid=lineValid;
   window.__h.releaseDeferred=function(){var x=deferred.slice();deferred.length=0;for(var i=0;i<x.length;i++)x[i]();};
   window.confirm=function(msg){window.__h.confirmMsgs.push(String(msg));return window.__h.confirmReturn;};
 })();
@@ -320,7 +364,7 @@ RUNNER = r"""
     if(!steps.length){
       /* every scenario: nothing deleted, nothing but menu_drafts touched */
       ok('no DELETE was ever sent',H.reqs.every(function(r){return r.m!=='DELETE';}));
-      ok('only the page\'s four tables were asked',H.reqs.every(function(r){return ['menu_drafts','menu_draft_lines','ingredient_costs','order_items'].indexOf(r.t)>-1;}),JSON.stringify(H.reqs.map(function(r){return r.t;})));
+      ok('only the page\'s five tables were asked',H.reqs.every(function(r){return ['menu_drafts','menu_draft_lines','ingredient_costs','order_items','Recipes'].indexOf(r.t)>-1;}),JSON.stringify(H.reqs.map(function(r){return r.t;})));
       ok('writes go to menu_drafts and menu_draft_lines only',writes().every(function(r){return r.t==='menu_drafts'||r.t==='menu_draft_lines';}));
       ok('the table never refused a write (its checks all held)',H.refused.length===0,JSON.stringify(H.refused));
       ok('no write ever went to another location',writes().every(function(r){return r.m!=='POST'||r.body.location==='Tempest';}));
@@ -699,11 +743,15 @@ RUNNER = r"""
   function tline(id){return T.menu_draft_lines.filter(function(r){return r.id===id;});}
   function keys(o){return Object.keys(o).sort().join(',');}
   function near(a,b){return typeof a==='number'&&Math.abs(a-b)<1e-9;}
-  function nothingPicked(){return pickId===null&&byId('pickChosen').style.display==='none'&&byId('pickChoose').style.display!=='none';}
-  var NEVER=['sub_recipe_id','guess_pack_qty','guess_pack_unit','guess_pack_price','estimate_cost','component','created_at'];
+  function nothingPicked(){return pick===null&&pickId===null&&byId('pickChosen').style.display==='none'&&byId('pickChoose').style.display!=='none';}
+  /* Slice 3: every add and edit carries the five new columns; component and
+     created_at are never sent. A price-list or skip line sends the five as null. */
+  var NEW5=['sub_recipe_id','guess_pack_qty','guess_pack_unit','guess_pack_price','estimate_cost'];
+  var NEVER=['component','created_at'];
   function noNever(b){return NEVER.every(function(k){return !(k in b);});}
-  var ADD_KEYS='active,draft_id,id,ingredient_cost_id,linked_name,location,note,own_name,position,qty,skip,unit';
-  var EDIT_KEYS='ingredient_cost_id,linked_name,note,own_name,qty,skip,unit,updated_at';
+  function new5Null(b){return NEW5.every(function(k){return (k in b)&&b[k]===null;});}
+  var ADD_KEYS='active,draft_id,estimate_cost,guess_pack_price,guess_pack_qty,guess_pack_unit,id,ingredient_cost_id,linked_name,location,note,own_name,position,qty,skip,sub_recipe_id,unit';
+  var EDIT_KEYS='estimate_cost,guess_pack_price,guess_pack_qty,guess_pack_unit,ingredient_cost_id,linked_name,note,own_name,qty,skip,sub_recipe_id,unit,updated_at';
 
   if(S==='lview'){
     step(function(){click(rowNamed('Winter Squash Melt'));});
@@ -766,11 +814,11 @@ RUNNER = r"""
       ok('lpick: a retired price is not listed',!pickNamed('Old butter'));
       ok('lpick: an unpriced price row is listed, not tappable',pickNamed('Saffron')&&pickNamed('Saffron').classList.contains('pick-off')&&/no price yet — price it first/.test(pickNamed('Saffron').textContent));
       ok('lpick: an order item with no price row is listed, not tappable',pickNamed('Rice wine vinegar')&&pickNamed('Rice wine vinegar').classList.contains('pick-off'));
-      click(pickNamed('Saffron'));pickItem(7);
+      click(pickNamed('Saffron'));pickItem('price',7);
     });
     step(function(){
       ok('lpick: tapping an unpriced item picks nothing (nor does calling pickItem)',nothingPicked());
-      pickItem(5);
+      pickItem('price',5);
     });
     step(function(){
       ok('lpick: a retired price cannot be picked',nothingPicked());
@@ -839,7 +887,7 @@ RUNNER = r"""
       ok('ladd: POST upsert on id, merge-duplicates',p&&p.m==='POST'&&p.q.on_conflict==='id'&&/resolution=merge-duplicates/.test(p.prefer)&&/return=representation/.test(p.prefer));
       ok('ladd: linked body has exactly the ruled fields',b&&keys(b)===ADD_KEYS,b&&keys(b));
       ok('ladd: linked body values',b&&UUID.test(b.id)&&b.location==='Tempest'&&b.draft_id===d1&&b.position===1&&b.qty===6&&b.unit==='oz'&&b.ingredient_cost_id===1&&b.linked_name==='Shredded jack cheese'&&b.own_name===null&&b.skip===false&&b.note==='grated'&&b.active===true,JSON.stringify(b));
-      ok('ladd: never-written columns are absent',b&&noNever(b));
+      ok('ladd: never-written columns are absent; the five new ones null',b&&noNever(b)&&new5Null(b));
       ok('ladd: one row in the table',T.menu_draft_lines.filter(function(r){return r.draft_id===d1;}).length===1);
       ok('ladd: the editor closes and the line shows its cost',!shown('lineModal')&&/6 oz Shredded jack cheese/.test(lineTexts()[0])&&/\$1\.50$/.test(lineTexts()[0]),lineTexts()[0]);
       ok('ladd: the total follows',totalText()==='$1.50 a plate',totalText());
@@ -862,7 +910,7 @@ RUNNER = r"""
       var b=lwrites()[1]&&lwrites()[1].body;
       ok('ladd: skip body has exactly the ruled fields',b&&keys(b)===ADD_KEYS,b&&keys(b));
       ok('ladd: skip body values (unit null when no amount)',b&&b.skip===true&&b.own_name==='Salt to taste'&&b.qty===null&&b.unit===null&&b.ingredient_cost_id===null&&b.linked_name===null&&b.position===2&&b.draft_id===d1,JSON.stringify(b));
-      ok('ladd: never-written columns are absent',b&&noNever(b));
+      ok('ladd: never-written columns are absent; the five new ones null',b&&noNever(b)&&new5Null(b));
       ok('ladd: a second line gets its own id',b&&b.id!==lwrites()[0].body.id&&T.menu_draft_lines.filter(function(r){return r.draft_id===d1;}).length===2);
       ok('ladd: the skip shows, the total counts it',/Salt to taste · not costed on purpose/.test(lineTexts()[1])&&totalText()==='$1.50 a plate1 skipped on purpose',totalText());
       ok('ladd: no PATCH was needed',patches().length===0);
@@ -881,7 +929,7 @@ RUNNER = r"""
       ok('ledit: an edit is a PATCH of this id',p&&p.m==='PATCH'&&p.q.id==='eq.'+L1);
       ok('ledit: edit body is the full ruled set',b&&keys(b)===EDIT_KEYS,b&&keys(b));
       ok('ledit: edit values',b&&b.qty===8&&b.unit==='oz'&&b.ingredient_cost_id===1&&b.linked_name==='Shredded jack cheese'&&b.own_name===null&&b.skip===false&&b.note==='grated',JSON.stringify(b));
-      ok('ledit: never-written columns are absent',b&&noNever(b));
+      ok('ledit: never-written columns are absent; the five new ones null',b&&noNever(b)&&new5Null(b));
       ok('ledit: an edit keeps its position',tline(L1)[0].position===1);
       ok('ledit: the line shows the new cost',/\$2\.00$/.test(lineTexts()[0]),lineTexts()[0]);
       click(lrow(1));
@@ -971,17 +1019,383 @@ RUNNER = r"""
     step(function(){click(lrow(2));});
     step(function(){set('lnQty','3');H.nextWrite.push('defer');click(byId('lnSave'));});
     step(function(){
-      var ids=['addLine','pickFilter','pickChange','lnOwn','lnQty','lnUnit','lnNote','lnSkip','lnRemove','lnCancel','lnSave','dName','dPlates','dPrice','dLow','dHigh','dNotes','dBack','dSave'];
+      var ids=['addLine','pickFilter','pickChange','lnOwn','lnQty','lnUnit','lnNote','lnSkip','lnRemove','lnCancel','lnSave','dName','dPlates','dPrice','dLow','dHigh','dNotes','dBack','dSave',
+               'lnGName','lnGPrice','lnGQty','lnGUnit','lnGuess','lnLinkReal','lnEst'];
       var open=ids.filter(function(i){return !byId(i).disabled;});
       ok('lbusy: every control on both modals is locked',open.length===0,open.join(','));
       ok('lbusy: Save says Saving…',byId('lnSave').textContent==='Saving…');
-      saveLine();removeLine();changePick();closeLine();lineTap(lrow(1));openLine(null);pickItem(9);
+      saveLine();removeLine();changePick();closeLine();lineTap(lrow(1));openLine(null);pickItem('price',9);toggleGuess();linkReal();
       ok('lbusy: nothing else is sent, nothing moves',lwrites().length===1&&shown('lineModal')&&pickId===2);
       H.releaseDeferred();
     });
     step(function(){
       ok('lbusy: unlocks after the answer',!byId('lnSave').disabled&&!byId('addLine').disabled);
       ok('lbusy: one write in all',lwrites().length===1);
+    });
+  }
+  /* ================= Slice 3: guesses and house recipes ================= */
+  function sel(id,v){var e=byId(id);e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}
+  function lastW(){var w=lwrites();return w[w.length-1];}
+  function lb(i){return tline(LID(i))[0];}
+  function warnText(){return byId('lnEstWarn').style.display==='none'?'':byId('lnEstWarn').textContent;}
+  function guessFill(price,q,u){set('lnGPrice',price);set('lnGQty',q);sel('lnGUnit',u);}
+  if(S==='lsql'){
+    step(function(){
+      var D=DID(1),base={location:'Tempest',draft_id:D,position:1,active:true};
+      function row(x){var r=JSON.parse(JSON.stringify(base));for(var k in x)r[k]=x[k];
+        ['qty','unit','ingredient_cost_id','sub_recipe_id','own_name','guess_pack_qty','guess_pack_unit','guess_pack_price','estimate_cost','linked_name','note','component'].forEach(function(k){if(!(k in r))r[k]=null;});
+        if(!('skip' in r))r.skip=false;return r;}
+      var cases=[
+        ['a part guess',row({own_name:'X',qty:1,unit:'oz',guess_pack_price:14}),'menu_draft_lines_guess'],
+        ['a guess on a skip line',row({own_name:'X',skip:true,guess_pack_qty:1,guess_pack_unit:'lb',guess_pack_price:14}),'menu_draft_lines_kind'],
+        ['a guess on a price line',row({ingredient_cost_id:1,linked_name:'Shredded jack cheese',qty:1,unit:'oz',guess_pack_qty:1,guess_pack_unit:'lb',guess_pack_price:14}),'menu_draft_lines_guess'],
+        ['an estimate on a guess line',row({own_name:'X',qty:1,unit:'oz',estimate_cost:0.4}),'menu_draft_lines_estimate'],
+        ['an estimate on a price line',row({ingredient_cost_id:1,linked_name:'Shredded jack cheese',qty:1,unit:'oz',estimate_cost:0.4}),'menu_draft_lines_estimate'],
+        ['a $0 estimate',row({sub_recipe_id:201,linked_name:'Squash Aioli',qty:1,unit:'oz',estimate_cost:0}),'menu_draft_lines_estimate'],
+        ['a recipe line without linked_name',row({sub_recipe_id:201,qty:1,unit:'oz'}),'menu_draft_lines_linked_name']];
+      cases.forEach(function(c){ok('lsql: the fake table refuses '+c[0]+' by name ('+c[2]+')',H.lineValid(c[1])===c[2],H.lineValid(c[1]));});
+      var good=[row({own_name:'X',qty:1,unit:'oz',guess_pack_qty:1,guess_pack_unit:'lb',guess_pack_price:14}),row({own_name:'X',qty:1,unit:'oz'}),
+                row({sub_recipe_id:201,linked_name:'Squash Aioli',qty:1,unit:'oz',estimate_cost:0.4}),row({sub_recipe_id:201,linked_name:'Squash Aioli',qty:1,unit:'oz'})];
+      ok('lsql: and accepts each good shape (guess, no guess, estimate, no estimate)',good.every(function(r){return H.lineValid(r)===null;}),JSON.stringify(good.map(H.lineValid)));
+      H.refused.length=0;
+    });
+  }
+  if(S==='ldone'){
+    step(function(){click(rowNamed('Guess Test'));});
+    step(function(){
+      var g1=lineState(findLine(LID(51))),p1=lineState(findLine(LID(52))),g2=lineState(findLine(LID(53))),p2=lineState(findLine(LID(54)));
+      ok('ldone: a guess {1 lb, $14} at 1 oz === the real price {1 lb, $14} at 1 oz',g1.kind==='costed'&&p1.kind==='costed'&&g1.res.cost===p1.res.cost&&near(g1.res.cost,0.875),g1.res&&g1.res.cost+' vs '+(p1.res&&p1.res.cost));
+      ok('ldone: a guess {10 lb, $54.05} at 3 oz === the real price at 3 oz',g2.kind==='costed'&&p2.kind==='costed'&&g2.res.cost===p2.res.cost&&near(g2.res.cost,1.0134375),g2.res&&g2.res.cost+' vs '+(p2.res&&p2.res.cost));
+      ok('ldone: the guess carries soft guessed price, the real one does not',JSON.stringify(g1.res.soft)==='["guessed price"]'&&JSON.stringify(p1.res.soft)==='[]');
+      var t=lineTexts();
+      ok('ldone: on screen $0.88 and $1.01, twice each',/\$0\.88$/.test(t[0])&&/\$0\.88$/.test(t[1])&&/\$1\.01$/.test(t[2])&&/\$1\.01$/.test(t[3]),JSON.stringify(t.slice(0,4)));
+      ok('ldone: a guess row reads "<amount> <name> · GUESS" on the highlighter',/^1 oz Butter guess · GUESS/.test(t[0])&&lrow(51).querySelector('.mb-why').textContent==='GUESS',t[0]);
+      ok('ldone: its small line names the guess',/guessed \$14\.00 for 1 lb/.test(t[0]),t[0]);
+      ok('ldone: the real one is not marked GUESS',!/GUESS/.test(t[1]));
+      var g3=lineState(findLine(LID(55)));
+      ok('ldone: a guess with no guess yet is not costed, with the reason',g3.kind==='no guess yet'&&/Mystery spice · no guess yet/.test(t[4])&&!/\$/.test(lrow(55).textContent),t[4]);
+      var tot=dishTotal(findDraft(DID(12)),linesOf(DID(12)));
+      ok('ldone: a guess with no guess yet is not counted as soft',tot.soft.guesses.indexOf('Mystery spice')<0&&tot.soft.guesses.indexOf('Butter guess')>-1&&tot.atLeast,JSON.stringify(tot.soft));
+    });
+  }
+  if(S==='lguess'){
+    step(function(){click(rowNamed('Pork Belly Bao'));});
+    step(function(){click(byId('addLine'));});
+    step(function(){set('pickFilter','chili crisp');});
+    step(function(){
+      ok('lguess: a filter that matches nothing points to Not bought yet',/Not on the list\? Tap “Not bought yet” below\./.test(byId('pickList').textContent),byId('pickList').textContent);
+      ok('lguess: the button reads as ruled',byId('lnGuess').textContent==='Not bought yet — type a name and a guess');
+      click(byId('lnGuess'));
+    });
+    step(function(){
+      ok('lguess: the filter text is copied to the name box (typed, not picked)',byId('lnGName').value==='chili crisp'&&pick===null);
+      ok('lguess: the picker hides, the guess boxes show',byId('lnLinked').style.display==='none'&&byId('lnGuessBox').style.display!=='none'&&byId('lnGuessNameBox').style.display!=='none');
+      ok('lguess: its partner reads Pick from the list instead',byId('lnGuess').textContent==='Pick from the list instead');
+      var small=all('#lineModal input,#lineModal select').filter(function(e){return e.getBoundingClientRect().width>0&&parseFloat(getComputedStyle(e).fontSize)<16;}).map(function(e){return e.id+'='+getComputedStyle(e).fontSize;});
+      ok('lguess: every guess box is 16px or more',small.length===0,small.join(', '));
+      ok('lguess: the guessed price brings up the decimal keypad',byId('lnGPrice').inputMode==='decimal'&&byId('lnGQty').inputMode==='decimal');
+      set('lnGName','Calabrian chili crisp');set('lnQty','1');sel('lnUnit','cup');set('lnGPrice','18');
+      click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lguess: a part guess is refused in words, no write',err('lnErrGuess')==='Fill in the price, the amount and the unit of the guess, or leave all three empty.'&&lwrites().length===0,err('lnErrGuess'));
+      set('lnGPrice','0');set('lnGQty','1');sel('lnGUnit','lb');click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lguess: a $0 guess is refused in words',err('lnErrGuess')==='Type the guessed price as a number more than 0, like 18.'&&lwrites().length===0,err('lnErrGuess'));
+      set('lnGPrice','$18');
+    });
+    step(function(){
+      ok('lguess: cups against a per-lb guess: the preview says it first',byId('lnPreview').textContent==='Type the guess in cup or the amount in weight, like oz or lb.',byId('lnPreview').textContent);
+      click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lguess: weight: refused with the ruled words, no write',err('lnErrGuess')==='Type the guess in cup or the amount in weight, like oz or lb.'&&lwrites().length===0,err('lnErrGuess'));
+      sel('lnUnit','oz');sel('lnGUnit','gal');click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lguess: volume: refused with the ruled words',err('lnErrGuess')==='Type the guess in oz or the amount in volume, like cups or fl oz.'&&lwrites().length===0,err('lnErrGuess'));
+      sel('lnGUnit','bunch');click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lguess: a count word: refused with the ruled words',err('lnErrGuess')==='Type the guess in oz or the amount in bunch.'&&lwrites().length===0,err('lnErrGuess'));
+      set('lnQty','2');sel('lnGUnit','lb');set('lnGPrice','14');set('lnNote',' crumbled ');
+      click(byId('lnSave'));click(byId('lnSave'));saveLine();
+    });
+    step(function(){
+      var w=lwrites();
+      ok('lguess: a double tap (and a direct call) sends ONE write',w.length===1,w.length);
+      var b=w[0]&&w[0].body;
+      ok('lguess: guess body has the full ruled set',b&&keys(b)===ADD_KEYS,b&&keys(b));
+      ok('lguess: guess body values',b&&b.own_name==='Calabrian chili crisp'&&b.qty===2&&b.unit==='oz'&&b.guess_pack_qty===1&&b.guess_pack_unit==='lb'&&b.guess_pack_price===14&&
+        b.ingredient_cost_id===null&&b.sub_recipe_id===null&&b.linked_name===null&&b.estimate_cost===null&&b.skip===false&&b.note==='crumbled'&&b.position===1&&b.active===true,JSON.stringify(b));
+      ok('lguess: never-written columns are absent',b&&noNever(b));
+      ok('lguess: the row: GUESS and $1.75 (2 oz of $14/lb)',/2 oz Calabrian chili crisp · GUESS/.test(lineTexts()[0])&&/\$1\.75$/.test(lineTexts()[0]),lineTexts()[0]);
+      ok('lguess: the total names the guess, and is not "at least"',/^\$1\.75 a plateincludes 1 guessguess: Calabrian chili crisp$/.test(totalText()),totalText());
+      click(byId('addLine'));
+    });
+    step(function(){click(byId('lnGuess'));});
+    step(function(){set('lnGName','Mystery spice');set('lnQty','1');sel('lnUnit','tsp');click(byId('lnSave'));});
+    step(function(){
+      var b=lastW().body;
+      ok('lguess: a guess with no guess saves the three as null',b&&keys(b)===ADD_KEYS&&b.guess_pack_qty===null&&b.guess_pack_unit===null&&b.guess_pack_price===null&&b.own_name==='Mystery spice'&&b.position===2,JSON.stringify(b));
+      ok('lguess: and reads no guess yet; the total says At least',/Mystery spice · no guess yet/.test(lineTexts()[1])&&/^At least \$1\.75 a plate/.test(totalText()),totalText());
+    });
+  }
+  if(S==='lrecipe'){
+    step(function(){click(rowNamed('Pork Belly Bao'));});
+    step(function(){click(byId('addLine'));});
+    step(function(){
+      ok('lrecipe: active recipes are listed with House recipe and the category',!!pickNamed('Squash Aioli')&&pickNamed('Squash Aioli').querySelector('.pick-v').textContent==='House recipe · Sauce'&&pickNamed('Chimichurri').querySelector('.pick-v').textContent==='House recipe');
+      ok('lrecipe: an archived recipe is not listed',!pickNamed('Old Pesto'));
+      ok('lrecipe: the count is over both lists',/^\d+ to choose from$/.test(byId('pickCount').textContent)&&Number(byId('pickCount').textContent.split(' ')[0])===pickRows().length);
+      set('pickFilter','chimi');
+    });
+    step(function(){
+      ok('lrecipe: exactly one recipe match is still not picked',pickRows().length===1&&nothingPicked());
+      ok('lrecipe: no estimate box before a pick',byId('lnEstBox').style.display==='none');
+      click(pickNamed('Chimichurri'));
+    });
+    step(function(){
+      ok('lrecipe: a tap is the pick',pick&&pick.kind==='recipe'&&pick.id===205&&pickId===null&&byId('pickChosenN').textContent==='Chimichurri');
+      ok('lrecipe: the hint asks for an estimate for the whole line',byId('pickHint').textContent==='House recipe. Type your estimate for this whole line.',byId('pickHint').textContent);
+      ok('lrecipe: the estimate box shows, 16px, decimal keypad',byId('lnEstBox').style.display!=='none'&&parseFloat(getComputedStyle(byId('lnEst')).fontSize)>=16&&byId('lnEst').inputMode==='decimal'&&byId('lnEst').placeholder==='e.g. 0.40');
+      set('lnQty','2');sel('lnUnit','oz');set('lnEst','0');click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lrecipe: a $0 estimate is refused in words, no write',err('lnErrEst')==='Type your estimate as a number more than 0, like 0.40.'&&lwrites().length===0,err('lnErrEst'));
+      set('lnEst','');click(byId('lnSave'));
+    });
+    step(function(){
+      var b=lastW()&&lastW().body;
+      ok('lrecipe: recipe body without an estimate',b&&keys(b)===ADD_KEYS&&b.sub_recipe_id===205&&b.linked_name==='Chimichurri'&&b.estimate_cost===null&&b.qty===2&&b.unit==='oz'&&
+        b.ingredient_cost_id===null&&b.own_name===null&&b.guess_pack_qty===null&&b.guess_pack_unit===null&&b.guess_pack_price===null&&b.skip===false,JSON.stringify(b));
+      ok('lrecipe: never-written columns are absent',b&&noNever(b));
+      ok('lrecipe: reads no estimate yet, not costed',/2 oz Chimichurri · no estimate yet/.test(lineTexts()[0])&&!/\$/.test(lineRows()[0].textContent),lineTexts()[0]);
+      click(byId('addLine'));
+    });
+    step(function(){set('pickFilter','aioli');});
+    step(function(){click(pickNamed('Squash Aioli'));set('lnQty','1');sel('lnUnit','cup');set('lnEst','$0.40');click(byId('lnSave'));});
+    step(function(){
+      var b=lastW().body;
+      ok('lrecipe: recipe body with an estimate (any unit; no kind check)',b&&b.sub_recipe_id===201&&b.estimate_cost===0.4&&b.unit==='cup'&&b.position===2,JSON.stringify(b));
+      ok('lrecipe: the row: your estimate, house recipe, $0.40',/1 cup Squash Aioli · your estimate/.test(lineTexts()[1])&&/house recipe/.test(lineTexts()[1])&&/\$0\.40$/.test(lineTexts()[1]),lineTexts()[1]);
+      ok('lrecipe: the estimate is the line total, never scaled',near(lineState(lines.filter(function(l){return l.sub_recipe_id===201&&l.draft_id===DID(1);})[0]).res.cost,0.4));
+    });
+  }
+  if(S==='lestimate'){
+    step(function(){click(rowNamed('Recipe Test'));});
+    step(function(){click(lrow(61));});
+    step(function(){
+      ok('lestimate: a saved recipe line opens with its pick and estimate',pick&&pick.id===201&&byId('lnEst').value==='0.40'&&byId('lnQty').value==='2');
+      ok('lestimate: no highlight on opening',warnText()==='');
+      set('lnQty','3');
+    });
+    step(function(){
+      ok('lestimate: changing the amount flags the estimate',/amount changed — check your estimate \(it was for 2 oz\)/.test(warnText())&&byId('lnEst').classList.contains('mb-flag'),warnText());
+      ok('lestimate: with a Keep button for the new amount',byId('lnKeep')&&byId('lnKeep').textContent==='Keep $0.40 for 3 oz');
+      click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lestimate: Save is refused while it shows, same words, no write',/amount changed — check your estimate/.test(err('lnErrEst'))&&lwrites().length===0,err('lnErrEst'));
+      set('lnEst','0.60');
+    });
+    step(function(){
+      ok('lestimate: typing in the estimate clears it',warnText()==='');
+      click(byId('lnSave'));
+    });
+    step(function(){
+      var b=lastW()&&lastW().body;
+      ok('lestimate: then it saves, the full edit set',b&&keys(b)===EDIT_KEYS&&b.qty===3&&b.estimate_cost===0.6&&b.sub_recipe_id===201&&b.linked_name==='Squash Aioli',JSON.stringify(b));
+      click(lrow(61));
+    });
+    step(function(){set('lnQty','4');});
+    step(function(){click(byId('lnKeep'));});
+    step(function(){
+      ok('lestimate: Keep clears it',warnText()==='');
+      click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lestimate: after Keep it saves',lwrites().length===2&&lastW().body.qty===4&&lastW().body.estimate_cost===0.6);
+      click(lrow(61));
+    });
+    step(function(){set('lnQty','5');});
+    step(function(){ok('lestimate: flagged again on a new change',warnText()!=='');set('lnQty','4');});
+    step(function(){
+      ok('lestimate: changing back clears it without a tap',warnText()==='');
+      click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lestimate: and it saves',lwrites().length===3);
+      click(lrow(61));
+    });
+    step(function(){sel('lnUnit','g');});
+    step(function(){click(byId('lnSave'));});
+    step(function(){
+      ok('lestimate: changing only the unit is refused too, no write',warnText()!==''&&/it was for 4 oz/.test(warnText())&&lwrites().length===3,warnText());
+      set('lnEst','');
+    });
+    step(function(){ok('lestimate: clearing the estimate clears it',warnText()==='');click(byId('lnCancel'));});
+    step(function(){click(byId('addLine'));});
+    step(function(){set('pickFilter','confit');});
+    step(function(){click(pickNamed('Garlic Confit'));set('lnQty','1');sel('lnUnit','oz');set('lnEst','1');set('lnQty','2');});
+    step(function(){ok('lestimate: a new line shows no highlight',warnText()==='');});
+  }
+  if(S==='lrdel'){
+    step(function(){click(rowNamed('Recipe Test'));});
+    step(function(){
+      var t=lineTexts();
+      ok('lrdel: a deleted recipe stops its line, with the reason',lineState(findLine(LID(62))).kind==='recipe deleted'&&/Gone Sauce · recipe deleted — relink/.test(t[1])&&!/\$/.test(lrow(62).textContent),t[1]);
+      ok('lrdel: a renamed recipe stops its line, both names',lineState(findLine(LID(63))).kind==='recipe renamed'&&/recipe renamed — linked as Romesco Sauce, now Romesco — check/.test(t[2])&&!/\$/.test(lrow(63).textContent),t[2]);
+      ok('lrdel: an archived recipe still costs, labelled archived',lineState(findLine(LID(64))).kind==='costed'&&/house recipe · archived/.test(t[3])&&/\$0\.20$/.test(t[3]),t[3]);
+      var tot=dishTotal(findDraft(DID(13)),linesOf(DID(13)));
+      ok('lrdel: deleted and renamed are left out of the total',near(tot.batch,0.6)&&tot.notCosted.length===2,JSON.stringify({b:tot.batch,n:tot.notCosted.length}));
+      ok('lrdel: the total says At least, names both',/^At least \$0\.60 a plate/.test(totalText())&&/Gone Sauce · recipe deleted/.test(totalText())&&/Romesco · recipe renamed/.test(totalText()),totalText());
+      ok('lrdel: estimates are named, not-costed ones are not',/estimates: Squash Aioli, Old Pesto/.test(totalText()),totalText());
+      click(lrow(62));
+    });
+    step(function(){
+      ok('lrdel: the editor says the recipe was deleted',byId('pickHint').textContent==='This recipe was deleted from the Recipe Database. Tap Change and pick again.',byId('pickHint').textContent);
+      click(byId('lnSave'));
+    });
+    step(function(){
+      ok('lrdel: Save is refused until a new pick, no write',/deleted from the Recipe Database/.test(err('lnErrWhat'))&&lwrites().length===0);
+      click(byId('lnCancel'));
+    });
+    step(function(){click(lrow(63));});
+    step(function(){
+      ok('lrdel: the editor names the rename',byId('pickHint').textContent==='This recipe was renamed from Romesco Sauce. Save to accept the new name, or tap Change.',byId('pickHint').textContent);
+      click(byId('lnSave'));
+    });
+    step(function(){
+      var b=lastW()&&lastW().body;
+      ok('lrdel: re-save writes the current name',b&&b.linked_name==='Romesco'&&b.sub_recipe_id===204&&b.estimate_cost===0.3,JSON.stringify(b));
+      ok('lrdel: which clears it: the line costs again',lineState(findLine(LID(63))).kind==='costed'&&/\$0\.30$/.test(lrow(63).textContent.trim()));
+      click(byId('addLine'));
+    });
+    step(function(){set('pickFilter','pesto');});
+    step(function(){ok('lrdel: an archived recipe is not offered in the picker',!pickNamed('Old Pesto'));click(byId('lnCancel'));});
+    step(function(){click(lrow(64));});
+    step(function(){
+      ok('lrdel: but an archived one already used shows as its saved pick',pick&&pick.id===203&&byId('pickChosenN').textContent==='Old Pesto');
+      click(byId('lnSave'));
+    });
+    step(function(){ok('lrdel: and may be re-saved',lastW()&&lastW().body.sub_recipe_id===203);});
+  }
+  if(S==='lrfail'){
+    step(function(){click(rowNamed('Recipe Test'));});
+    step(function(){
+      ok('lrfail: a failed recipe read shows Could not load the lines',/Could not load the lines/.test(totalText()),totalText());
+      ok('lrfail: no line says deleted',!/deleted/.test(byId('dishModal').textContent)&&lineRows().length===0);
+      ok('lrfail: + Add line is locked',byId('addLine').disabled);
+    });
+  }
+  if(S==='llink'){
+    step(function(){click(rowNamed('Guess Test'));});
+    step(function(){click(lrow(56));});
+    step(function(){
+      ok('llink: a saved guess shows Link to a real price',byId('lnLinkRow').style.display!=='none'&&byId('lnLinkReal').textContent==='Link to a real price');
+      click(byId('lnLinkReal'));
+    });
+    step(function(){
+      ok('llink: to the picker, the guess name as the filter',byId('lnLinked').style.display!=='none'&&byId('pickFilter').value==='Chimichurri');
+      ok('llink: exactly one match, nothing picked',pickRows().length===1&&nothingPicked());
+      ok('llink: the amount, unit and note stay',byId('lnQty').value==='2'&&byId('lnUnit').value==='oz'&&byId('lnNote').value==='spooned');
+      click(byId('lnCancel'));
+    });
+    step(function(){
+      ok('llink: Cancel leaves the line as it was, no write',lwrites().length===0&&lb(56).own_name==='Chimichurri'&&Number(lb(56).guess_pack_price)===14);
+      click(lrow(56));
+    });
+    step(function(){click(byId('lnLinkReal'));});
+    step(function(){click(pickNamed('Chimichurri'));set('lnEst','0.5');click(byId('lnSave'));});
+    step(function(){
+      var b=lastW()&&lastW().body;
+      ok('llink: guess -> recipe: the PATCH nulls own_name and the guess',b&&keys(b)===EDIT_KEYS&&b.own_name===null&&b.guess_pack_qty===null&&b.guess_pack_unit===null&&b.guess_pack_price===null&&
+        b.sub_recipe_id===205&&b.linked_name==='Chimichurri'&&b.estimate_cost===0.5&&b.qty===2&&b.unit==='oz'&&b.note==='spooned',JSON.stringify(b));
+      ok('llink: the toast says the guess is cleared',toast()==='✓ Linked to Chimichurri — the guess is cleared',toast());
+      click(lrow(57));
+    });
+    step(function(){click(byId('lnLinkReal'));});
+    step(function(){
+      ok('llink: Butter: nothing picked',nothingPicked()&&byId('pickFilter').value==='Butter');
+      click(pickNamed('Butter'));click(byId('lnSave'));
+    });
+    step(function(){
+      var b=lastW()&&lastW().body;
+      ok('llink: guess -> price: the PATCH nulls own_name and the guess',b&&keys(b)===EDIT_KEYS&&b.own_name===null&&b.ingredient_cost_id===11&&b.linked_name==='Butter'&&new5Null(b)&&b.qty===1&&b.unit==='oz',JSON.stringify(b));
+      ok('llink: and it now costs as a price',/\$0\.88$/.test(lrow(57).textContent.trim()));
+      click(lrow(52));
+    });
+    step(function(){ok('llink: a price line shows no Link to a real price',byId('lnLinkRow').style.display==='none');click(byId('lnCancel'));});
+  }
+  if(S==='lswitch'){
+    step(function(){click(rowNamed('Recipe Test'));});
+    step(function(){click(lrow(61));});
+    step(function(){click(byId('pickChange'));});
+    step(function(){
+      ok('lswitch: Change on a recipe line also clears the estimate',byId('lnEst').value===''&&nothingPicked()&&byId('lnQty').value==='');
+      set('pickFilter','butter');
+    });
+    step(function(){click(pickNamed('Butter'));set('lnQty','1');sel('lnUnit','oz');click(byId('lnSave'));});
+    step(function(){
+      var b=lastW()&&lastW().body;
+      ok('lswitch: recipe -> Change -> price nulls the recipe side',b&&keys(b)===EDIT_KEYS&&b.ingredient_cost_id===11&&b.linked_name==='Butter'&&new5Null(b),JSON.stringify(b));
+      click(lrow(61));
+    });
+    step(function(){click(byId('lnGuess'));});
+    step(function(){
+      ok('lswitch: Not bought yet clears the pick, keeps the amount',pick===null&&byId('lnQty').value==='1');
+      set('lnGName','Cultured butter');click(byId('lnSave'));
+    });
+    step(function(){
+      var b=lastW()&&lastW().body;
+      ok('lswitch: price -> Not bought yet nulls the price side',b&&keys(b)===EDIT_KEYS&&b.ingredient_cost_id===null&&b.linked_name===null&&b.own_name==='Cultured butter'&&b.guess_pack_price===null&&b.sub_recipe_id===null,JSON.stringify(b));
+      click(lrow(61));
+    });
+    step(function(){click(byId('lnRemove'));});
+    step(function(){
+      var w=lastW();
+      ok('lswitch: removing a guess line is the PATCH of active:false only',w&&w.m==='PATCH'&&keys(w.body)==='active,updated_at'&&lb(61).active===false&&!lrow(61));
+    });
+  }
+  if(S==='lmix'){
+    step(function(){click(rowNamed('Mix'));});
+    step(function(){
+      var t=dishTotal(findDraft(DID(14)),linesOf(DID(14)));
+      ok('lmix: price + guess + estimates + skip, to the cent',near(t.batch,7)&&near(t.perPlate,1.75)&&!t.atLeast&&t.skipped===1,JSON.stringify(t));
+      ok('lmix: soft names: 1 guess, 2 estimates',JSON.stringify(t.soft)==='{"guesses":["Calabrian chili crisp"],"estimates":["Squash Aioli","Garlic Confit"]}',JSON.stringify(t.soft));
+      ok('lmix: the total reads as ruled',totalText()==='$1.75 a plate ($7.00 for the batch of 4)includes 1 guess, 2 estimatesguess: Calabrian chili crisp · estimates: Squash Aioli, Garlic Confit1 skipped on purpose',totalText());
+      ok('lmix: the menu view still says costs come later',/costs come later/.test(byId('listBody').textContent));
+      ok('lmix: read only',writes().length===0);
+    });
+  }
+  if(S==='llost3'){
+    var gid=null,rid=null;
+    step(function(){click(rowNamed('Pork Belly Bao'));});
+    step(function(){click(byId('addLine'));});
+    step(function(){click(byId('lnGuess'));});
+    step(function(){set('lnGName','Chili crisp');set('lnQty','1');sel('lnUnit','oz');guessFill('14','1','lb');H.nextWrite.push('drop');click(byId('lnSave'));});
+    step(function(){
+      ok('llost3: guess add, no answer, not found: says so, stays open',/did not save/.test(toast())&&shown('lineModal'),toast());
+      gid=lwrites()[0].body.id;H.nextWrite.push('lost');click(byId('lnSave'));
+    });
+    step(function(){
+      var w=lwrites();
+      ok('llost3: guess retry: SAME uuid and position, ONE row',w.length===2&&w[1].body.id===gid&&w[1].body.position===w[0].body.position&&T.menu_draft_lines.filter(function(r){return r.draft_id===DID(1);}).length===1&&!shown('lineModal'));
+      click(byId('addLine'));
+    });
+    step(function(){set('pickFilter','aioli');});
+    step(function(){click(pickNamed('Squash Aioli'));set('lnQty','2');sel('lnUnit','oz');set('lnEst','0.4');H.nextWrite.push('drop');click(byId('lnSave'));});
+    step(function(){rid=lastW().body.id;H.nextWrite.push('lost');click(byId('lnSave'));});
+    step(function(){
+      var w=lwrites();
+      ok('llost3: recipe retry: SAME uuid, ONE row',w.length===4&&w[3].body.id===rid&&w[2].body.id===rid&&rid!==gid&&T.menu_draft_lines.filter(function(r){return r.draft_id===DID(1);}).length===2);
+      click(lineRows()[1]);
+    });
+    step(function(){set('lnEst','0.45');H.nextWrite.push('lost');click(byId('lnSave'));});
+    step(function(){
+      ok('llost3: an edit with no answer whose row matches (0.45 as a number) is accepted',!shown('lineModal')&&/Saved the line/.test(toast()),toast());
     });
   }
   H.fx0=JSON.parse(JSON.stringify(T.menu_drafts.filter(function(r){return r.id!=='00000000-0000-4000-8000-000000000002';})));
@@ -1001,7 +1415,7 @@ def build_page():
         sys.exit("check_menu_builder: could not find the page script in " + PAGE)
     src = src.replace(marker, HARNESS.replace("__FIXTURES__", json.dumps(
         {"drafts": DRAFTS, "lines": LINES, "costs": COSTS, "orderItems": ORDER_ITEMS,
-         "extraDrafts": EXTRA_DRAFTS})) + marker, 1)
+         "extraDrafts": EXTRA_DRAFTS, "recipes": RECIPES})) + marker, 1)
     src = re.sub(r'<link rel="preconnect"[^>]*>\s*', '', src)
     src = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\s*', '', src)
     return src.replace("</body>", RUNNER + "</body>", 1)
@@ -1015,17 +1429,35 @@ BREAKS = [
      "return {kind:res.reason?res.reason:'costed',line:line,cost:c,res:res};",
      "return {kind:'costed',line:line,cost:c,res:{cost:res.cost||0}};", "lview"),
     ("a rounded line is summed",
-     "if(s.kind==='costed'){out.batch+=s.res.cost;",
-     "if(s.kind==='costed'){out.batch+=Math.round(s.res.cost*100)/100;", "lview"),
+     "out.batch+=s.res.cost;",
+     "out.batch+=Math.round(s.res.cost*100)/100;", "lview"),
     ("a single match is pre-selected",
-     "    shown++;\n    var v=r.c?vendorOf(r.c)",
-     "    shown++;if(ws.length&&r.priced&&pickId==null)pickId=r.c.id;\n    var v=r.c?vendorOf(r.c)", "lpick"),
+     "    var v=r.c?vendorOf(r.c):(r.o.vendor||'');",
+     "    var v=r.c?vendorOf(r.c):(r.o.vendor||'');if(ws.length&&r.priced&&!pick)setPickVars({kind:'price',id:r.c.id});", "lpick"),
     ("a rename is not caught",
      "if(normName(line.linked_name)!==normName(nameOf(c)))",
      "if(false)", "lview"),
     ("remove sends a DELETE",
      "writeLine('PATCH',ed.id,{active:false",
      "writeLine('DELETE',ed.id,{active:false", "ledit"),
+    # Slice 3
+    ("an estimate is kept across an amount change",
+     "if(v.qty===ln.est.qty&&u===ln.est.unit)return null;", "return null;", "lestimate"),
+    ("a guess is not marked",
+     "else if(k==='guess')why=' · <span class=\"mb-why\">GUESS</span>';", "else if(k==='guess')why='';", "ldone"),
+    ("a guess is costed by page arithmetic that ignores the unit",
+     "res=RecipeMath.lineCost(line.qty==null?null:Number(line.qty),line.unit,guessPrice(line),null);",
+     "res={cost:Number(line.qty)*Number(line.guess_pack_price)/Number(line.guess_pack_qty),reason:null,soft:['guessed price']};", "ldone"),
+    ("a deleted recipe still counts",
+     "if(!r)return {kind:'recipe deleted',line:line};",
+     "if(!r)return {kind:'costed',line:line,res:{cost:Number(line.estimate_cost||0),reason:null,soft:['your estimate']}};", "lrdel"),
+    ("a renamed recipe is not caught",
+     "if(normName(line.linked_name)!==normName(r.name))return {kind:'recipe renamed'",
+     "if(false)return {kind:'recipe renamed'", "lrdel"),
+    ("a $0 estimate is saved",
+     "if(e!=null&&(isNaN(e)||!(e>0)))", "if(e!=null&&(isNaN(e)||e<0))", "lrecipe"),
+    ("a recipe is pre-selected on a single match",
+     "    if(r.r){h+=", "    if(r.r){if(ws.length&&!pick)setPickVars({kind:'recipe',id:r.r.id});h+=", "lrecipe"),
 ]
 
 
@@ -1076,13 +1508,13 @@ def static_checks():
         fails.append("static: the page contains a DELETE call")
     if re.search(r"(^|[^-]):root\s*\{", src):
         fails.append("static: the page declares its own :root")
-    for m, t in re.findall(r"api\('([A-Z]+)','([a-z_]+)'", src):
-        if t not in ("menu_drafts", "menu_draft_lines", "ingredient_costs", "order_items"):
+    for m, t in re.findall(r"api\('([A-Z]+)','([A-Za-z_]+)'", src):
+        if t not in ("menu_drafts", "menu_draft_lines", "ingredient_costs", "order_items", "Recipes"):
             fails.append("static: the page talks to " + t)
         if m != "GET" and t not in ("menu_drafts", "menu_draft_lines"):
             fails.append("static: the page writes to " + t)
-    for col in re.findall(r"\b(sub_recipe_id|guess_pack_\w+|estimate_cost|component)\s*:", src):
-        fails.append("static: the page sets " + col + ", which Slice 2 never writes")
+    for col in re.findall(r"\b(component|created_at)\s*:", src):
+        fails.append("static: the page sets " + col + ", which is never written")
     if "kitchen.css?v=2026-09-19" not in src:
         fails.append("static: kitchen.css is not linked with the site's ?v=")
     refs = re.findall(r'src="assets/recipe-math\.js\?v=(\d+)"', src)
@@ -1120,13 +1552,15 @@ def main():
                     f.write(page.replace(find, repl))
                 res, err = run_scenario(chrome, bpath, scen)
                 total += 1
-                if res is not None and not res["fails"]:
+                if res is None:
+                    fails.append("break '%s': %s never reported, so it proves nothing\n%s" % (name, scen, err))
+                elif not res["fails"]:
                     fails.append("break '%s' was NOT caught by %s" % (name, scen))
     if fails:
         print("menu builder guard: %d failure(s) of %d assertions\n" % (len(fails), total))
         for x in fails:
             print("  " + x)
-        print("\nsee docs/menu-builder.md, Slices 1 and 2")
+        print("\nsee docs/menu-builder.md, Slices 1, 2 and 3")
         return 1
     print("menu builder guard: clean (%d assertions, %d scenarios, %d deliberate breaks caught, %s)" % (total, len(scens), 0 if os.environ.get("ONLY") else len(BREAKS), PAGE))
     return 0

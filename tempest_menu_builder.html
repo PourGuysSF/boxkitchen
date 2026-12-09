@@ -121,6 +121,17 @@
   #pickCount{min-height:1.3em}
   .pick-list.is-saving{pointer-events:none}
   .pick-list.is-saving .pick-v,.pick-list.is-saving .pick-n{color:var(--faint)}
+
+  /* Slice 3 — used by: syncKind(), showLineState(). The guess's
+     "Guessed price: $ [ ] for [ ] [unit]" row and the house recipe's estimate
+     box reuse .lk-qty / .lk-unit / .dish-input (qualified, 16px). */
+  .lk-guess{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+  .lk-guess span{font-size:0.95rem;color:var(--ink)}
+  .lk-guess .lk-qty,.lk-guess .lk-unit{flex:1 1 70px}
+  /* the amount-changed state: the estimate box on the highlighter, heavier edge */
+  .modal input[type="text"].dish-input.mb-flag{background:var(--yellow);border:2px solid var(--ink)}
+  .lk-warn{margin-top:7px;font-size:0.85rem;color:var(--ink)}
+  .lk-warn .link-btn{display:block;width:100%;min-height:44px;margin-top:6px;color:var(--ink);border-color:var(--edge)}
   @media print{
     #lineModal{display:none !important}
     /* paper is the list: no buttons, no filter, no "Show dropped" control */
@@ -263,6 +274,11 @@
       <label class="nb-label" for="lnOwn">What is it?</label>
       <input class="dish-input" id="lnOwn" type="text" placeholder="e.g. Salt to taste" autocomplete="off">
     </div>
+    <!-- Slice 3: not bought yet -->
+    <div id="lnGuessNameBox" style="display:none">
+      <label class="nb-label" for="lnGName">Name</label>
+      <input class="dish-input" id="lnGName" type="text" placeholder="e.g. Calabrian chili crisp" autocomplete="off">
+    </div>
     <div class="modal-err" id="lnErrWhat"></div>
 
     <div class="nb-label">How much</div>
@@ -272,12 +288,36 @@
     </div>
     <div class="lk-hint" id="lkOzHint" style="display:none">Is this fluid ounces? Change to fl oz.</div>
     <div class="modal-err" id="lnErrQty"></div>
+
+    <!-- Slice 3: the guess, all three or none -->
+    <div id="lnGuessBox" style="display:none">
+      <div class="nb-label">Guessed price</div>
+      <div class="lk-guess">
+        <span>$</span>
+        <input class="lk-qty" id="lnGPrice" type="text" inputmode="decimal" placeholder="Price" aria-label="Guessed price" autocomplete="off" oninput="showLineState()">
+        <span>for</span>
+        <input class="lk-qty" id="lnGQty" type="text" inputmode="decimal" placeholder="Amount" aria-label="Guessed for this amount" autocomplete="off" oninput="showLineState()">
+        <select class="lk-unit" id="lnGUnit" aria-label="Guessed for this unit" onchange="showLineState()"></select>
+      </div>
+      <div class="modal-err" id="lnErrGuess"></div>
+    </div>
+
+    <!-- Slice 3: a house recipe's estimate for the whole line -->
+    <div id="lnEstBox" style="display:none">
+      <label class="nb-label" for="lnEst">Your estimate for this line ($)</label>
+      <input class="dish-input" id="lnEst" type="text" inputmode="decimal" placeholder="e.g. 0.40" autocomplete="off" oninput="estTyped()">
+      <div class="lk-warn" id="lnEstWarn" style="display:none"></div>
+      <div class="modal-err" id="lnErrEst"></div>
+    </div>
+
     <div class="lk-preview" id="lnPreview"></div>
 
     <label class="nb-label" for="lnNote">Prep note</label>
     <input class="dish-input" id="lnNote" type="text" placeholder="optional, e.g. grated" autocomplete="off">
 
-    <div class="lk-skip-row"><button class="link-btn" id="lnSkip" onclick="toggleSkip()">Not costed on purpose</button></div>
+    <div class="lk-skip-row" id="lnLinkRow" style="display:none"><button class="link-btn" id="lnLinkReal" onclick="linkReal()">Link to a real price</button></div>
+    <div class="lk-skip-row" id="lnGuessRow"><button class="link-btn" id="lnGuess" onclick="toggleGuess()">Not bought yet — type a name and a guess</button></div>
+    <div class="lk-skip-row" id="lnSkipRow"><button class="link-btn" id="lnSkip" onclick="toggleSkip()">Not costed on purpose</button></div>
     <div class="lk-skip-row" id="lnRemoveRow" style="display:none"><button class="link-btn" id="lnRemove" onclick="removeLine()">Remove this line</button></div>
     <div class="modal-btns">
       <button class="modal-btn cancel" id="lnCancel" onclick="closeLine()">Cancel</button>
@@ -369,12 +409,12 @@ function load(){
 /* Slice 2: the lines and the price list, loaded beside the dishes. Retired
    price rows ARE loaded - a line linked to one must say "price retired" - but
    are never offered in the picker. */
-var lines=[],costs=[],costById={},orderItems=[],orderById={};
+var lines=[],costs=[],costById={},orderItems=[],orderById={},recipes=[],recipeById={};
 var linesLoaded=false,linesError=false;
-var LINE_COLS='select=id,draft_id,position,qty,unit,ingredient_cost_id,own_name,skip,linked_name,note,active,created_at';
+var LINE_COLS='select=id,draft_id,position,qty,unit,ingredient_cost_id,sub_recipe_id,own_name,skip,linked_name,guess_pack_qty,guess_pack_unit,guess_pack_price,estimate_cost,note,active,created_at';
 function loadLines(gen){
   linesLoaded=false;linesError=false;
-  var left=3,bad=false,got={};
+  var left=4,bad=false,got={};
   function done(k,r){
     if(gen!==loadGen)return;
     if(!Array.isArray(r))bad=true;else got[k]=r;
@@ -382,12 +422,17 @@ function loadLines(gen){
     if(bad){linesError=true;renderDishLines();return;}
     costs=got.c;costById={};costs.forEach(function(c){costById[c.id]=c;});
     orderItems=got.o;orderById={};orderItems.forEach(function(o){orderById[o.id]=o;});
+    recipes=got.r;recipeById={};recipes.forEach(function(x){recipeById[x.id]=x;});
     lines=got.l;linesLoaded=true;
     renderDishLines();if(ln)renderPick();
   }
   api('GET','menu_draft_lines',LINE_COLS+'&location=eq.'+LOCATION+'&active=eq.true',null,function(r){done('l',r);});
   api('GET','ingredient_costs','select=id,name,order_item_id,pack_qty,pack_unit,pack_price,active&location=eq.'+LOCATION,null,function(r){done('c',r);});
   api('GET','order_items','select=id,name,vendor&location=eq.'+LOCATION+'&active=eq.true&order=vendor.asc,sort_order.asc',null,function(r){done('o',r);});
+  /* Slice 3: every recipe, active AND archived - a deleted one must be told
+     apart from an archived one. A failed read fails the whole group: no line
+     ever says "recipe deleted" because a read went missing. */
+  api('GET','Recipes','select=id,name,category,status&location=eq.'+LOCATION+'&order=name.asc',null,function(r){done('r',r);});
 }
 function landRow(row){
   for(var i=0;i<drafts.length;i++)if(drafts[i].id===row.id){drafts[i]=row;render();return;}
@@ -443,10 +488,12 @@ function rowTap(el){if(busy)return;openDish(el.getAttribute('data-id'));}
 
 /* ---- one write at a time ---- */
 var LOCK_IDS=['newName','newCancel','newSave','dName','dPlates','dPrice','dLow','dHigh','dNotes','dBack','dSave','newBtn',
-  'addLine','pickFilter','pickChange','lnOwn','lnQty','lnUnit','lnNote','lnSkip','lnRemove','lnCancel','lnSave'];
+  'addLine','pickFilter','pickChange','lnOwn','lnQty','lnUnit','lnNote','lnSkip','lnRemove','lnCancel','lnSave',
+  'lnGName','lnGPrice','lnGQty','lnGUnit','lnGuess','lnLinkReal','lnEst'];
 function setBusy(on){
   busy=on;
   for(var i=0;i<LOCK_IDS.length;i++)document.getElementById(LOCK_IDS[i]).disabled=on;
+  var kp=document.getElementById('lnKeep');if(kp)kp.disabled=on; /* drawn on demand, so not in LOCK_IDS */
   var sb=document.querySelectorAll('#dStatus .filter-btn');for(var k=0;k<sb.length;k++)sb[k].disabled=on;
   document.getElementById('newSave').textContent=on?'Saving…':'Save';
   document.getElementById('dSave').textContent=on?'Saving…':'Save';
@@ -615,7 +662,7 @@ function restore(id){
 
 /* ---- Slice 2: lines from the price list --------------------------------
    Copied from tempest_recipe_costing.html (no shared JS but recipe-math.js),
-   same behaviour. */
+   same behaviour. Slice 3 adds two kinds: a house recipe and a guess. */
 function nameOf(c){var o=c.order_item_id!=null?orderById[c.order_item_id]:null;return o?o.name:(c.name||'(unnamed)');}
 function vendorOf(c){var o=c.order_item_id!=null?orderById[c.order_item_id]:null;return o&&o.vendor?o.vendor:'Off-guide';}
 /* The price as values, for RecipeMath.lineCost(). null pack_price stays null:
@@ -630,33 +677,65 @@ function normName(x){return String(x||'').toLowerCase().replace(/\s+/g,' ').trim
 function fmtAmount(a){return String(+Number(a).toFixed(3));}   // display only
 function fmtMoney(n){return money(n);}                          // display only
 
-/* The words after "needs a conversion — type the amount in …" (ruling 6). */
-function convWords(c){
-  var k=RecipeMath.unitKind(c&&c.pack_unit);
+/* The words after "needs a conversion — type the amount in …" (ruling 6),
+   for a pack unit. convWords() takes a price row, as in Slice 2. */
+function kindWords(packUnit){
+  var k=RecipeMath.unitKind(packUnit);
   if(k==='weight')return 'weight, like oz or lb';
   if(k==='volume')return 'volume, like cups or fl oz';
-  return RecipeMath.normaliseUnit(c&&c.pack_unit)||String(c&&c.pack_unit||'the pack unit');
+  return RecipeMath.normaliseUnit(packUnit)||String(packUnit||'the pack unit');
 }
+function convWords(c){return kindWords(c&&c.pack_unit);}
+/* What kind a saved line is: the four named checks make these exclusive. */
+function kindOf(l){
+  if(l.skip)return 'skip';
+  if(l.sub_recipe_id!=null)return 'recipe';
+  if(l.ingredient_cost_id!=null)return 'price';
+  return 'guess';
+}
+function hasGuess(l){return l.guess_pack_price!=null&&l.guess_pack_qty!=null&&l.guess_pack_unit!=null;}
+/* A guess as lineCost()'s price - the SAME call a real price makes. */
+function guessPrice(l){return {pack_qty:Number(l.guess_pack_qty),pack_unit:l.guess_pack_unit,pack_price:Number(l.guess_pack_price),guess:true};}
+function recipeSub(r){return 'House recipe'+(r&&r.category?' · '+r.category:'');}
 /* What a line is, in one place: the dish screen, the total and the tests read
-   this. The guards are decided here, never by the math: a retired (or gone)
-   price and a renamed one each stop the line counting, with the reason. No
-   conversion is ever passed (ruling 6). */
+   this. The guards are decided here, never by the math. No conversion is ever
+   passed, and nothing is costed by arithmetic of the page's own. */
 function lineState(line){
-  if(line.skip)return {kind:'skip',line:line};
+  var k=kindOf(line),res;
+  if(k==='skip')return {kind:'skip',line:line};
+  if(k==='guess'){
+    if(!hasGuess(line))return {kind:'no guess yet',line:line};
+    res=RecipeMath.lineCost(line.qty==null?null:Number(line.qty),line.unit,guessPrice(line),null);
+    if(res.reason==='needs a conversion')return {kind:'guess mismatch',line:line,res:res};
+    return {kind:res.reason?res.reason:'costed',line:line,res:res};
+  }
+  if(k==='recipe'){
+    var r=recipeById[line.sub_recipe_id];
+    if(!r)return {kind:'recipe deleted',line:line};
+    if(normName(line.linked_name)!==normName(r.name))return {kind:'recipe renamed',line:line,recipe:r,was:line.linked_name,now:r.name};
+    if(line.estimate_cost==null)return {kind:'no estimate yet',line:line,recipe:r};
+    return {kind:'costed',line:line,recipe:r,res:{cost:Number(line.estimate_cost),reason:null,soft:['your estimate']}};
+  }
   var c=costById[line.ingredient_cost_id];
   if(!c||c.active===false)return {kind:'price retired',line:line,cost:c};
   if(normName(line.linked_name)!==normName(nameOf(c)))return {kind:'renamed',line:line,cost:c,was:line.linked_name,now:nameOf(c)};
-  var res=RecipeMath.lineCost(line.qty==null?null:Number(line.qty),line.unit,priceOf(c),null);
+  res=RecipeMath.lineCost(line.qty==null?null:Number(line.qty),line.unit,priceOf(c),null);
   return {kind:res.reason?res.reason:'costed',line:line,cost:c,res:res};
 }
-/* The running total (ruling 7). Unrounded throughout; nothing is rounded
-   before it is summed. A line not costed adds nothing and is named. */
+/* The running total. Unrounded throughout; nothing is rounded before it is
+   summed. A line not costed adds nothing and is named. Guesses and estimates
+   are costed (soft), named on the total, and never make it "at least". */
 function dishTotal(draft,ls){
   var plates=Number(draft&&draft.makes_plates)||1;
-  var out={batch:0,perPlate:0,plates:plates,lines:ls.length,costed:0,skipped:0,notCosted:[]};
+  var out={batch:0,perPlate:0,plates:plates,lines:ls.length,costed:0,skipped:0,notCosted:[],soft:{guesses:[],estimates:[]}};
   ls.forEach(function(l){
     var s=lineState(l);
-    if(s.kind==='costed'){out.batch+=s.res.cost;out.costed++;}
+    if(s.kind==='costed'){
+      out.batch+=s.res.cost;out.costed++;
+      var soft=s.res.soft||[];
+      if(soft.indexOf('guessed price')>-1)out.soft.guesses.push(lineName(l));
+      if(soft.indexOf('your estimate')>-1)out.soft.estimates.push(lineName(l));
+    }
     else if(s.kind==='skip')out.skipped++;
     else out.notCosted.push(s);
   });
@@ -669,7 +748,9 @@ function linesOf(id){
     return (Number(a.position)-Number(b.position))||String(a.created_at||'').localeCompare(String(b.created_at||''));});
 }
 function lineName(l){
-  if(l.skip)return l.own_name||'';
+  var k=kindOf(l);
+  if(k==='skip'||k==='guess')return l.own_name||'';
+  if(k==='recipe'){var r=recipeById[l.sub_recipe_id];return r?r.name:(l.linked_name||'(deleted recipe)');}
   var c=costById[l.ingredient_cost_id];
   return c?nameOf(c):(l.linked_name||'(unknown item)');
 }
@@ -684,26 +765,45 @@ function whyHtml(s){
     case 'needs a conversion':w='needs a conversion — type the amount in '+convWords(s.cost);break;
     case 'no price yet':return '<span class="mb-why">no price yet · <a href="tempest_costing.html" onclick="event.stopPropagation()">Price →</a></span>';
     case 'no amount':w='no amount';break;
+    case 'no guess yet':w='no guess yet';break;
+    case 'guess mismatch':w='type the guess and the amount in the same kind of measure';break;
+    case 'recipe deleted':w='recipe deleted — relink';break;
+    case 'recipe renamed':w='recipe renamed — linked as '+s.was+', now '+s.now+' — check';break;
+    case 'no estimate yet':w='no estimate yet';break;
     default:w=s.kind;
   }
   return '<span class="mb-why">'+esc(w)+'</span>';
 }
 function lineRow(l){
-  var s=lineState(l),amt=amountText(l);
+  var s=lineState(l),k=kindOf(l),amt=amountText(l);
   var sub=[];
-  if(s.cost&&!l.skip)sub.push(esc(vendorOf(s.cost)));
+  if(k==='price'&&s.cost)sub.push(esc(vendorOf(s.cost)));
+  if(k==='guess'&&hasGuess(l))sub.push(esc('guessed '+fmtMoney(Number(l.guess_pack_price))+' for '+fmtAmount(l.guess_pack_qty)+' '+l.guess_pack_unit));
+  if(k==='recipe'&&s.kind!=='recipe deleted')sub.push('house recipe'+((s.recipe&&s.recipe.status==='archived')?' · archived':''));
   if(l.note)sub.push(esc(l.note));
   var name=esc((amt?amt+' ':'')+lineName(l));
   var tail=s.kind==='costed'?'<div class="mb-line-cost">'+esc(fmtMoney(s.res.cost))+'</div>':'';
-  var why=s.kind==='costed'?'':' · '+whyHtml(s);
+  var why;
+  if(s.kind!=='costed')why=' · '+whyHtml(s);
+  else if(k==='guess')why=' · <span class="mb-why">GUESS</span>';
+  else if(k==='recipe')why=' · <span class="mb-why">your estimate</span>';
+  else why='';
   return '<div class="mb-line" role="button" tabindex="0" data-id="'+esc(l.id)+'" onclick="lineTap(this)">'+
     '<div class="mb-line-main"><div class="mb-line-n">'+name+why+'</div>'+(sub.length?'<div class="mb-line-s">'+sub.join(' · ')+'</div>':'')+'</div>'+tail+'</div>';
+}
+function softHtml(soft){
+  var g=soft.guesses,e=soft.estimates;
+  if(!g.length&&!e.length)return '';
+  var parts=[];if(g.length)parts.push(plural(g.length,'guess').replace(/guesss$/,'guesses'));if(e.length)parts.push(plural(e.length,'estimate'));
+  var names=[];if(g.length)names.push((g.length===1?'guess: ':'guesses: ')+g.join(', '));if(e.length)names.push((e.length===1?'estimate: ':'estimates: ')+e.join(', '));
+  return '<div class="mb-total-row">includes '+esc(parts.join(', '))+'</div><div class="mb-total-row mb-line-s">'+esc(names.join(' · '))+'</div>';
 }
 function totalHtml(t){
   if(!t.lines)return 'No lines yet.';
   var h='<div class="mb-total-head">'+(t.atLeast?'At least ':'')+esc(fmtMoney(t.perPlate))+' a plate'+
     (t.plates!==1?' <span style="font-weight:500;color:var(--grey)">('+esc(fmtMoney(t.batch))+' for the batch of '+esc(fmtAmount(t.plates))+')</span>':'')+'</div>';
   t.notCosted.forEach(function(s){h+='<div class="mb-total-row">'+esc(lineName(s.line))+' · '+whyHtml(s)+'</div>';});
+  h+=softHtml(t.soft);
   if(t.skipped)h+='<div class="mb-total-row">'+t.skipped+' skipped on purpose</div>';
   return h;
 }
@@ -720,176 +820,343 @@ function renderDishLines(){
 }
 function lineTap(el){if(busy)return;openLine(el.getAttribute('data-id'));}
 
-/* ---- the line editor ---- */
-var ln=null;        // {id, line, skip} while the editor is open
-var pickId=null;    // the price row TAPPED - only pickItem() sets it to a row
+/* ---- the line editor ----
+   ln.mode: 'pick' (a price-list item or a house recipe, chosen by a tap),
+   'skip' (not costed on purpose) or 'guess' (not bought yet). */
+var ln=null;
+var pick=null;      // {kind:'price'|'recipe', id} - only pickItem() sets it
+var pickId=null;    // kept for Slice 2's readers: the picked price row's id, else null
+function setPickVars(p){pick=p;pickId=p&&p.kind==='price'?p.id:null;}
 function fillUnits(){
-  var sel=document.getElementById('lnUnit');if(sel.options.length)return;
-  var h='<option value="">Unit</option>';
-  RecipeMath.units().forEach(function(u){h+='<option value="'+esc(u.unit)+'">'+esc(u.unit)+'</option>';});
-  sel.innerHTML=h;
+  ['lnUnit','lnGUnit'].forEach(function(id){
+    var sel=document.getElementById(id);if(sel.options.length)return;
+    var h='<option value="">Unit</option>';
+    RecipeMath.units().forEach(function(u){h+='<option value="'+esc(u.unit)+'">'+esc(u.unit)+'</option>';});
+    sel.innerHTML=h;
+  });
 }
 function findLine(id){for(var i=0;i<lines.length;i++)if(lines[i].id===id)return lines[i];return null;}
+function setVal(id,v){document.getElementById(id).value=v==null?'':v;}
 function openLine(id){
   if(busy||curId==null||!linesLoaded)return;
   fillUnits();
   var l=id?findLine(id):null;if(id&&!l)return;
-  ln={id:id,line:l,skip:!!(l&&l.skip)};
-  pickId=null;
+  var k=l?kindOf(l):'pick';
+  ln={id:id,line:l,mode:k==='skip'?'skip':k==='guess'?'guess':'pick',linking:false,estTouched:false,est:null};
+  setPickVars(null);
   document.getElementById('lnTitle').textContent=l?'Edit line':'Add line';
   document.getElementById('lnSub').textContent=(findDraft(curId)||{}).name||'';
-  document.getElementById('pickFilter').value='';
-  document.getElementById('lnQty').value=l&&l.qty!=null?fmtAmount(l.qty):'';
+  setVal('pickFilter','');
+  setVal('lnQty',l&&l.qty!=null?fmtAmount(l.qty):'');
   var u=l&&l.unit?RecipeMath.normaliseUnit(l.unit):null;
-  document.getElementById('lnUnit').value=u||'';
-  document.getElementById('lnOwn').value=l&&l.skip?(l.own_name||''):'';
-  document.getElementById('lnNote').value=l&&l.note?l.note:'';
+  setVal('lnUnit',u||'');
+  setVal('lnOwn',l&&k==='skip'?l.own_name:'');
+  setVal('lnGName',l&&k==='guess'?l.own_name:'');
+  setVal('lnGPrice',l&&k==='guess'&&l.guess_pack_price!=null?Number(l.guess_pack_price).toFixed(2):'');
+  setVal('lnGQty',l&&k==='guess'&&l.guess_pack_qty!=null?fmtAmount(l.guess_pack_qty):'');
+  setVal('lnGUnit',l&&k==='guess'&&l.guess_pack_unit?(RecipeMath.normaliseUnit(l.guess_pack_unit)||''):'');
+  setVal('lnEst',l&&k==='recipe'&&l.estimate_cost!=null?Number(l.estimate_cost).toFixed(2):'');
+  setVal('lnNote',l&&l.note?l.note:'');
   document.getElementById('lnRemoveRow').style.display=l?'':'none';
   clearLineErrs();
   if(l&&l.unit&&!u)lineErr('lnErrQty','Pick a unit from the list.',['lnUnit']);
-  /* an existing linked line opens with the person's earlier tap shown */
-  if(l&&!l.skip&&l.ingredient_cost_id!=null&&costById[l.ingredient_cost_id])pickId=l.ingredient_cost_id;
+  /* a saved line opens with the person's earlier tap shown */
+  if(l&&k==='price'&&costById[l.ingredient_cost_id])pickItem('price',l.ingredient_cost_id,true);
+  if(l&&k==='recipe'){
+    pickItem('recipe',l.sub_recipe_id,true);
+    /* the estimate belongs to the amount it was typed for */
+    if(l.estimate_cost!=null)ln.est={qty:Number(l.qty),unit:u,value:Number(l.estimate_cost)};
+  }
   syncKind();
   document.getElementById('lineModal').classList.add('show');
 }
-function closeLine(){if(busy)return;document.getElementById('lineModal').classList.remove('show');ln=null;pickId=null;}
+function closeLine(){if(busy)return;document.getElementById('lineModal').classList.remove('show');ln=null;setPickVars(null);}
 function syncKind(){
-  var skip=ln.skip;
-  document.getElementById('lnLinked').style.display=skip?'none':'';
-  document.getElementById('lnSkipBox').style.display=skip?'':'none';
-  document.getElementById('lnSkip').textContent=skip?'Pick from the price list instead':'Not costed on purpose';
-  if(!skip){if(pickId!=null)showChosen();else showChooser();}
+  var m=ln.mode;
+  document.getElementById('lnLinked').style.display=m==='pick'?'':'none';
+  document.getElementById('lnSkipBox').style.display=m==='skip'?'':'none';
+  document.getElementById('lnGuessNameBox').style.display=m==='guess'?'':'none';
+  document.getElementById('lnGuessBox').style.display=m==='guess'?'':'none';
+  document.getElementById('lnGuessRow').style.display=m==='skip'?'none':'';
+  document.getElementById('lnSkipRow').style.display=m==='guess'?'none':'';
+  document.getElementById('lnGuess').textContent=m==='guess'?'Pick from the list instead':'Not bought yet — type a name and a guess';
+  document.getElementById('lnSkip').textContent=m==='skip'?'Pick from the price list instead':'Not costed on purpose';
+  /* Link to a real price: only on a SAVED guess line */
+  document.getElementById('lnLinkRow').style.display=(m==='guess'&&ln.line&&kindOf(ln.line)==='guess')?'':'none';
+  if(m==='pick'){if(pick)showChosen();else showChooser();}
   showLineState();
 }
-/* Not costed on purpose: clears any pick and asks what it is (ruling 9). */
+/* Not costed on purpose: clears any pick and asks what it is. */
 function toggleSkip(){
   if(busy||!ln)return;
-  ln.skip=!ln.skip;pickId=null;clearLineErrs();
-  if(!ln.skip)setTimeout(function(){document.getElementById('pickFilter').focus();},60);
+  ln.mode=ln.mode==='skip'?'pick':'skip';ln.linking=false;setPickVars(null);clearLineErrs();
+  if(ln.mode==='pick')setTimeout(function(){document.getElementById('pickFilter').focus();},60);
   else setTimeout(function(){document.getElementById('lnOwn').focus();},60);
   syncKind();
 }
-/* Change clears the pick and the amount, and the filter restarts empty. */
+/* Not bought yet: clears any pick; the filter's text (typed, not picked) is
+   copied into the name box. */
+function toggleGuess(){
+  if(busy||!ln)return;
+  if(ln.mode==='guess'){ln.mode='pick';}
+  else{
+    var f=document.getElementById('pickFilter').value.trim();
+    if(f&&!document.getElementById('lnGName').value.trim())setVal('lnGName',f);
+    ln.mode='guess';
+  }
+  ln.linking=false;setPickVars(null);clearLineErrs();
+  setTimeout(function(){document.getElementById(ln.mode==='guess'?'lnGName':'pickFilter').focus();},60);
+  syncKind();
+}
+/* Link to a real price: to the picker with the guess's name as the filter
+   and NOTHING picked; the amount, unit and note stay. The guess is cleared
+   only by Save; Cancel leaves the line as it was. */
+function linkReal(){
+  if(busy||!ln||ln.mode!=='guess')return;
+  setVal('pickFilter',document.getElementById('lnGName').value.trim()||(ln.line&&ln.line.own_name)||'');
+  ln.mode='pick';ln.linking=true;setPickVars(null);clearLineErrs();
+  syncKind();
+}
+/* Change clears the pick, the amount, the unit, the estimate and the filter. */
 function changePick(){
   if(busy||!ln)return;
-  pickId=null;
-  document.getElementById('lnQty').value='';
-  document.getElementById('lnUnit').value='';
-  document.getElementById('pickFilter').value='';
+  setPickVars(null);
+  setVal('lnQty','');setVal('lnUnit','');setVal('pickFilter','');setVal('lnEst','');
+  ln.est=null;ln.estTouched=false;
   showChooser();showLineState();
   setTimeout(function(){document.getElementById('pickFilter').focus();},60);
 }
 function showChooser(){
   document.getElementById('pickChoose').style.display='';
   document.getElementById('pickChosen').style.display='none';
-  document.getElementById('pickHint').textContent='Tap the price-list item this line uses.';
+  document.getElementById('pickHint').textContent='Tap the price-list item or house recipe this line uses.';
   renderPick();
 }
 function showChosen(){
-  var c=costById[pickId];
-  document.getElementById('pickChosenV').textContent=vendorOf(c);
-  document.getElementById('pickChosenN').textContent=nameOf(c);
+  var hint,v,n;
+  if(pick.kind==='recipe'){
+    var r=recipeById[pick.id],old=ln.line&&ln.line.sub_recipe_id===pick.id?ln.line.linked_name:null;
+    v=recipeSub(r);n=r?r.name:(old||'(deleted recipe)');
+    if(!r)hint='This recipe was deleted from the Recipe Database. Tap Change and pick again.';
+    else if(old!=null&&normName(old)!==normName(r.name))hint='This recipe was renamed from '+old+'. Save to accept the new name, or tap Change.';
+    else hint=recipeSub(r)+'. Type your estimate for this whole line.';
+  }else{
+    var c=costById[pick.id];
+    v=vendorOf(c);n=nameOf(c);
+    if(c.active===false)hint='This price is retired. Tap Change and pick again.';
+    else if(!isPriced(c))hint='This item has no price yet. Tap Change and pick another.';
+    else hint='Priced at '+fmtAmount(c.pack_qty)+' '+(c.pack_unit||'')+' for '+fmtMoney(Number(c.pack_price))+'.';
+  }
+  document.getElementById('pickChosenV').textContent=v;
+  document.getElementById('pickChosenN').textContent=n;
   document.getElementById('pickChoose').style.display='none';
   document.getElementById('pickChosen').style.display='';
-  var hint;
-  if(c.active===false)hint='This price is retired. Tap Change and pick again.';
-  else if(!isPriced(c))hint='This item has no price yet. Tap Change and pick another.';
-  else hint='Priced at '+fmtAmount(c.pack_qty)+' '+(c.pack_unit||'')+' for '+fmtMoney(Number(c.pack_price))+'.';
   document.getElementById('pickHint').textContent=hint;
 }
-/* The list you tap: every active price row, priced ones tappable; an unpriced
-   row, or an order-guide item with no row, is listed but cannot be picked.
-   Retired rows are not listed. NOTHING is ever selected for you - not even
-   when exactly one row matches. */
+/* The list you tap: priced price rows and active house recipes, tappable,
+   sorted together by name; then unpriced rows and order-guide items with no
+   price row, listed but not tappable. Retired prices and archived recipes are
+   not listed. NOTHING is ever selected for you - not even when exactly one
+   row matches. */
 function renderPick(){
-  if(!ln||ln.skip)return;
+  if(!ln||ln.mode!=='pick')return;
   var ws=words(document.getElementById('pickFilter').value);
   var held={},rows=[];
   costs.forEach(function(c){if(c.active===false)return;if(c.order_item_id!=null)held[c.order_item_id]=true;
-    rows.push({c:c,text:nameOf(c)+' '+vendorOf(c),priced:isPriced(c)});});
-  orderItems.forEach(function(o){if(!held[o.id])rows.push({o:o,text:(o.name||'')+' '+(o.vendor||''),priced:false});});
-  rows.sort(function(a,b){return (b.priced-a.priced)||a.text.toLowerCase().localeCompare(b.text.toLowerCase());});
+    rows.push({c:c,name:nameOf(c),text:nameOf(c)+' '+vendorOf(c),priced:isPriced(c)});});
+  recipes.forEach(function(r){if(r.status!=='active')return;
+    rows.push({r:r,name:r.name||'',text:(r.name||'')+' house recipe '+(r.category||''),priced:true});});
+  orderItems.forEach(function(o){if(!held[o.id])rows.push({o:o,name:o.name||'',text:(o.name||'')+' '+(o.vendor||''),priced:false});});
+  rows.sort(function(a,b){return (b.priced-a.priced)||a.name.toLowerCase().localeCompare(b.name.toLowerCase())||a.text.toLowerCase().localeCompare(b.text.toLowerCase());});
   var h='',shown=0,offered=rows.length;
   rows.forEach(function(r){
     if(ws.length&&!hasAll(r.text,ws))return;
     shown++;
-    var v=r.c?vendorOf(r.c):(r.o.vendor||''),n=r.c?nameOf(r.c):r.o.name;
-    if(r.priced)h+='<div class="pick-row" role="button" tabindex="0" onclick="pickItem('+esc(JSON.stringify(r.c.id))+')"><div class="pick-row-main"><div class="pick-v">'+esc(v)+'</div><div class="pick-n">'+esc(n)+'</div></div></div>';
-    else h+='<div class="pick-row pick-off" aria-disabled="true"><div class="pick-row-main"><div class="pick-v">'+esc(v)+'</div><div class="pick-n">'+esc(n)+'</div></div><div class="pick-badge">no price yet — price it first</div></div>';
+    if(r.r){h+='<div class="pick-row" role="button" tabindex="0" onclick="pickItem(\'recipe\','+esc(JSON.stringify(r.r.id))+')"><div class="pick-row-main"><div class="pick-v">'+esc(recipeSub(r.r))+'</div><div class="pick-n">'+esc(r.name)+'</div></div></div>';return;}
+    var v=r.c?vendorOf(r.c):(r.o.vendor||'');
+    if(r.priced)h+='<div class="pick-row" role="button" tabindex="0" onclick="pickItem(\'price\','+esc(JSON.stringify(r.c.id))+')"><div class="pick-row-main"><div class="pick-v">'+esc(v)+'</div><div class="pick-n">'+esc(r.name)+'</div></div></div>';
+    else h+='<div class="pick-row pick-off" aria-disabled="true"><div class="pick-row-main"><div class="pick-v">'+esc(v)+'</div><div class="pick-n">'+esc(r.name)+'</div></div><div class="pick-badge">no price yet — price it first</div></div>';
   });
   document.getElementById('pickCount').textContent=ws.length?(shown+' of '+offered+' match'):(offered+' to choose from');
-  if(!shown)h='<div class="pick-empty">'+(ws.length?'Nothing on the price list matches. Shorten the filter.':'The price list is empty.')+'</div>';
+  if(!shown)h='<div class="pick-empty">'+(ws.length?'Nothing on the list matches. Shorten the filter.<br>Not on the list? Tap “Not bought yet” below.':'The list is empty.')+'</div>';
   document.getElementById('pickList').innerHTML=h;
 }
-/* A tap is the pick. This is the ONLY place pickId is set to a new row. */
-function pickItem(id){
-  if(busy||!ln)return;
-  var c=costById[id];if(!c||c.active===false||!isPriced(c))return;
-  pickId=c.id;showChosen();showLineState();clearLineErrs();
+/* A tap is the pick. This is the ONLY place a pick is set. `saved` = the line's
+   own earlier pick, shown on opening it (it may be retired, renamed, archived
+   or deleted, and is then only shown, with its hint). */
+function pickItem(kind,id,saved){
+  if(!saved&&(busy||!ln||ln.mode!=='pick'))return;
+  if(kind==='recipe'){
+    var r=recipeById[id];
+    if(!saved&&(!r||r.status!=='active'))return;
+    setPickVars({kind:'recipe',id:r?r.id:id});
+  }else{
+    var c=costById[id];
+    if(!c)return;
+    if(!saved&&(c.active===false||!isPriced(c)))return;
+    setPickVars({kind:'price',id:c.id});
+  }
+  if(saved)return;
+  /* a new pick: an estimate typed for something else does not carry over */
+  if(kind==='recipe'&&!(ln.line&&ln.line.sub_recipe_id===id)){setVal('lnEst','');ln.est=null;}
+  showChosen();showLineState();clearLineErrs();
   document.getElementById('pickChange').focus();
 }
 function editorValues(){
   var qty=parseNum(document.getElementById('lnQty').value);
   var unit=document.getElementById('lnUnit').value||null;
-  return {qty:qty,unit:unit,pick:pickId};
+  return {qty:qty,unit:unit,pick:pick};
+}
+function guessValues(){
+  return {price:parseNum(document.getElementById('lnGPrice').value,/^\$/),
+          qty:parseNum(document.getElementById('lnGQty').value),
+          unit:String(document.getElementById('lnGUnit').value||'').trim()||null};
+}
+/* The same-kind words (ruling 5), or null when the guess and amount agree. */
+function guessMismatch(qty,unit,g){
+  if(!(qty>0)||!unit||!(g.price>0)||!(g.qty>0)||!g.unit||!RecipeMath.normaliseUnit(g.unit))return null;
+  var r=RecipeMath.lineCost(qty,unit,{pack_qty:g.qty,pack_unit:g.unit,pack_price:g.price,guess:true},null);
+  if(r.reason!=='needs a conversion')return null;
+  return 'Type the guess in '+(RecipeMath.normaliseUnit(unit)||unit)+' or the amount in '+kindWords(g.unit)+'.';
+}
+/* The amount-changed highlight (ruling 9). Nothing new is stored: it compares
+   the editor with the saved line. */
+function estTyped(){if(!ln)return;ln.estTouched=true;showLineState();}
+function keepEst(){if(busy||!ln)return;ln.estTouched=true;showLineState();}
+function estWarning(){
+  if(!ln||ln.mode!=='pick'||!pick||pick.kind!=='recipe'||!ln.est||ln.estTouched)return null;
+  if(!(ln.line&&ln.line.sub_recipe_id===pick.id))return null;
+  if(String(document.getElementById('lnEst').value).trim()==='')return null;
+  var v=editorValues();
+  var u=RecipeMath.normaliseUnit(v.unit);
+  if(v.qty===ln.est.qty&&u===ln.est.unit)return null;
+  return {words:'amount changed — check your estimate (it was for '+fmtAmount(ln.est.qty)+' '+(ln.est.unit||'')+')',
+          keep:'Keep '+fmtMoney(ln.est.value)+' for '+(v.qty>0?fmtAmount(v.qty):'?')+' '+(v.unit||'')};
 }
 function showLineState(){
   if(!ln)return;
-  var v=editorValues(),c=!ln.skip&&v.pick!=null?costById[v.pick]:null;
+  var v=editorValues(),m=ln.mode;
+  var c=m==='pick'&&pick&&pick.kind==='price'?costById[pick.id]:null;
+  var isRecipe=m==='pick'&&pick&&pick.kind==='recipe';
   var pv=document.getElementById('lnPreview');
   var oz=!!c&&RecipeMath.normaliseUnit(v.unit)==='oz'&&RecipeMath.unitKind(c.pack_unit)==='volume';
   document.getElementById('lkOzHint').style.display=oz?'':'none';
-  pv.style.display=ln.skip?'none':'';
-  if(ln.skip)return;
+  document.getElementById('lnEstBox').style.display=isRecipe?'':'none';
+  var w=estWarning(),wb=document.getElementById('lnEstWarn');
+  document.getElementById('lnEst').classList.toggle('mb-flag',!!w);
+  wb.style.display=w?'':'none';
+  wb.innerHTML=w?'<span class="mb-why">'+esc(w.words)+'</span><button class="link-btn" id="lnKeep" onclick="keepEst()"'+(busy?' disabled':'')+'>'+esc(w.keep)+'</button>':'';
+  pv.style.display=m==='skip'?'none':'';
+  if(m==='skip')return;
+  if(m==='guess'){
+    var g=guessValues(),mm=guessMismatch(v.qty,v.unit,g);
+    if(v.qty==null||isNaN(v.qty)||!(v.qty>0)||!v.unit)pv.innerHTML='Enter the amount and unit.';
+    else if(g.price==null&&g.qty==null&&!g.unit)pv.innerHTML=esc(fmtAmount(v.qty)+' '+v.unit)+' · <b>no guess yet</b>';
+    else if(!(g.price>0)||!(g.qty>0)||!g.unit)pv.innerHTML='Fill in the guessed price, its amount and its unit.';
+    else if(mm)pv.innerHTML='<b>'+esc(mm)+'</b>';
+    else{
+      var r=RecipeMath.lineCost(v.qty,v.unit,{pack_qty:g.qty,pack_unit:g.unit,pack_price:g.price,guess:true},null);
+      pv.innerHTML=r.reason?'<b>'+esc(r.reason)+'</b>':esc(fmtAmount(v.qty)+' '+v.unit)+' → <b>'+esc(fmtMoney(r.cost))+'</b> · GUESS';
+    }
+    return;
+  }
+  if(isRecipe){
+    var e=parseNum(document.getElementById('lnEst').value,/^\$/);
+    pv.innerHTML=e>0?'Your estimate: <b>'+esc(fmtMoney(e))+'</b> for this line':'<b>no estimate yet</b> — the line will not be costed';
+    return;
+  }
   if(!c)pv.innerHTML='Pick an item to see the cost.';
   else if(v.qty==null||isNaN(v.qty)||!(v.qty>0)||!v.unit)pv.innerHTML='Enter the amount and unit.';
   else{
-    var r=RecipeMath.lineCost(v.qty,v.unit,priceOf(c),null);
-    pv.innerHTML=r.reason
-      ?esc(fmtAmount(v.qty)+' '+v.unit)+' · <b>'+esc(r.reason==='needs a conversion'?'needs a conversion — type the amount in '+convWords(c):r.reason)+'</b>'
-      :esc(fmtAmount(v.qty)+' '+v.unit)+' → <b>'+esc(fmtMoney(r.cost))+'</b>';
+    var rr=RecipeMath.lineCost(v.qty,v.unit,priceOf(c),null);
+    pv.innerHTML=rr.reason
+      ?esc(fmtAmount(v.qty)+' '+v.unit)+' · <b>'+esc(rr.reason==='needs a conversion'?'needs a conversion — type the amount in '+convWords(c):rr.reason)+'</b>'
+      :esc(fmtAmount(v.qty)+' '+v.unit)+' → <b>'+esc(fmtMoney(rr.cost))+'</b>';
   }
 }
 function lineErr(id,msg,fields){showErr(id,msg);(fields||[]).forEach(function(f){document.getElementById(f).classList.add('bad');});}
-function clearLineErrs(){['lnErrWhat','lnErrQty'].forEach(function(e){showErr(e,'');});['lnQty','lnUnit','lnOwn'].forEach(function(f){document.getElementById(f).classList.remove('bad');});}
-/* Every check before any write, each in words. null = not valid. */
+function clearLineErrs(){
+  ['lnErrWhat','lnErrQty','lnErrGuess','lnErrEst'].forEach(function(e){showErr(e,'');});
+  ['lnQty','lnUnit','lnOwn','lnGName','lnGPrice','lnGQty','lnGUnit','lnEst'].forEach(function(f){document.getElementById(f).classList.remove('bad');});
+}
+/* Every check before any write, each in words. null = not valid. The result
+   is the full set of line fields, the other kinds' columns null. */
 function readLine(){
   clearLineErrs();
-  var bad=false;
-  var rawQ=document.getElementById('lnQty').value,qty=parseNum(rawQ);
+  var bad=false,m=ln.mode;
+  var qty=parseNum(document.getElementById('lnQty').value);
   var unitRaw=String(document.getElementById('lnUnit').value||'').trim();
   var note=document.getElementById('lnNote').value.trim()||null;
-  if(qty!=null&&(isNaN(qty)||qty<=0)){bad=true;lineErr('lnErrQty','Type the amount as a number, like 2 or 0.5.',['lnQty']);}
-  else if(unitRaw&&!RecipeMath.normaliseUnit(unitRaw)){bad=true;lineErr('lnErrQty','Pick a unit from the list.',['lnUnit']);}
-  if(ln.skip){
+  var out={qty:null,unit:null,ingredient_cost_id:null,sub_recipe_id:null,linked_name:null,own_name:null,skip:false,
+           guess_pack_qty:null,guess_pack_unit:null,guess_pack_price:null,estimate_cost:null,note:note};
+  function qtyBad(){bad=true;lineErr('lnErrQty','Type the amount as a number, like 2 or 0.5.',['lnQty']);}
+  function unitBad(){bad=true;lineErr('lnErrQty','Pick a unit from the list.',['lnUnit']);}
+  if(qty!=null&&(isNaN(qty)||qty<=0))qtyBad();
+  else if(unitRaw&&!RecipeMath.normaliseUnit(unitRaw))unitBad();
+  if(m==='skip'){
     var own=document.getElementById('lnOwn').value.trim();
     if(!own){bad=true;lineErr('lnErrWhat','Say what it is, like Salt to taste.',['lnOwn']);}
     if(bad)return null;
-    return {qty:qty,unit:qty==null?null:(unitRaw||null),ingredient_cost_id:null,linked_name:null,own_name:own,skip:true,note:note};
+    out.qty=qty;out.unit=qty==null?null:(unitRaw||null);out.own_name=own;out.skip=true;return out;
   }
-  var c=pickId!=null?costById[pickId]:null;
-  if(!c){bad=true;lineErr('lnErrWhat','Tap an item from the price list.');}
-  else if(c.active===false||!isPriced(c)){bad=true;lineErr('lnErrWhat','That price can’t be used. Tap Change and pick again.');}
-  if(!bad&&qty==null){bad=true;lineErr('lnErrQty','Type the amount as a number, like 2 or 0.5.',['lnQty']);}
-  if(!bad&&!unitRaw){bad=true;lineErr('lnErrQty','Pick a unit from the list.',['lnUnit']);}
+  if(m==='guess'){
+    var name=document.getElementById('lnGName').value.trim();
+    if(!name){bad=true;lineErr('lnErrWhat','Give it a name, like Calabrian chili crisp.',['lnGName']);}
+    if(!bad&&qty==null)qtyBad();
+    if(!bad&&!unitRaw)unitBad();
+    var g=guessValues(),n=(g.price!=null?1:0)+(g.qty!=null?1:0)+(g.unit?1:0);
+    if(n>0&&n<3){bad=true;lineErr('lnErrGuess','Fill in the price, the amount and the unit of the guess, or leave all three empty.',['lnGPrice','lnGQty','lnGUnit']);}
+    else if(n===3){
+      if(isNaN(g.price)||!(g.price>0)){bad=true;lineErr('lnErrGuess','Type the guessed price as a number more than 0, like 18.',['lnGPrice']);}
+      else if(isNaN(g.qty)||!(g.qty>0)){bad=true;lineErr('lnErrGuess','Type the guessed price as a number more than 0, like 18.',['lnGQty']);}
+      else if(!RecipeMath.normaliseUnit(g.unit)){bad=true;lineErr('lnErrGuess','Pick a unit from the list.',['lnGUnit']);}
+      else if(!bad){var mm=guessMismatch(qty,unitRaw,g);if(mm){bad=true;lineErr('lnErrGuess',mm,['lnGUnit','lnUnit']);}}
+    }
+    if(bad)return null;
+    out.qty=qty;out.unit=unitRaw;out.own_name=name;
+    if(n===3){out.guess_pack_qty=g.qty;out.guess_pack_unit=g.unit;out.guess_pack_price=g.price;}
+    return out;
+  }
+  if(!pick){bad=true;lineErr('lnErrWhat','Tap an item or a house recipe from the list.');}
+  else if(pick.kind==='recipe'){
+    var r=recipeById[pick.id];
+    if(!r){bad=true;lineErr('lnErrWhat','This recipe was deleted from the Recipe Database. Tap Change and pick again.');}
+    if(!bad&&qty==null)qtyBad();
+    if(!bad&&!unitRaw)unitBad();
+    var e=parseNum(document.getElementById('lnEst').value,/^\$/);
+    if(e!=null&&(isNaN(e)||!(e>0))){bad=true;lineErr('lnErrEst','Type your estimate as a number more than 0, like 0.40.',['lnEst']);}
+    var w=estWarning();if(w){bad=true;lineErr('lnErrEst',w.words);}
+    if(bad)return null;
+    out.qty=qty;out.unit=unitRaw;out.sub_recipe_id=r.id;out.linked_name=r.name;out.estimate_cost=e;
+    return out;
+  }
+  var c=costById[pick.id];
+  if(!c||c.active===false||!isPriced(c)){bad=true;lineErr('lnErrWhat','That price can’t be used. Tap Change and pick again.');}
+  if(!bad&&qty==null)qtyBad();
+  if(!bad&&!unitRaw)unitBad();
   if(bad)return null;
-  return {qty:qty,unit:unitRaw,ingredient_cost_id:c.id,linked_name:nameOf(c),own_name:null,skip:false,note:note};
+  out.qty=qty;out.unit=unitRaw;out.ingredient_cost_id=c.id;out.linked_name=nameOf(c);
+  return out;
 }
+document.getElementById('lineModal').addEventListener('click',function(e){if(e.target===this)closeLine();});
+
 /* ---- Slice 2: the line write path (rulings 9-13) -----------------------
    Slice 1's path, extended: one write at a time page-wide, every control on
    both modals locked in flight, the timeout, answerOf(). An add carries a uuid
    made here and an upsert on id, so a retry after a lost answer lands on the
    SAME row. A no-answer is looked up by id before anything is said. Remove is
    a PATCH to active:false - never a DELETE. Writes go to menu_draft_lines only.
-   Never written here: sub_recipe_id, guess_pack_*, estimate_cost, component,
-   created_at. */
+   Slice 3: every add and edit sends the full set of line columns, the other
+   kinds' null. Never written: component, created_at. */
 function lookUpLine(id,cb){api('GET','menu_draft_lines',LINE_COLS+'&id=eq.'+encodeURIComponent(id)+'&location=eq.'+LOCATION,null,function(r){cb(Array.isArray(r)?r:null);},API_TIMEOUT);}
 /* the row holds every field that was sent */
+var NUM_COLS=['qty','sub_recipe_id','ingredient_cost_id','guess_pack_qty','guess_pack_price','estimate_cost'];
 function lineMatches(row,b){
   function n(a,c){return (a==null)===(c==null)&&(a==null||Math.abs(Number(a)-Number(c))<1e-9);}
   function t(a,c){return (a==null?null:String(a))===(c==null?null:String(c));}
   for(var k in b){if(!b.hasOwnProperty(k)||k==='updated_at')continue;
-    if(k==='qty'){if(!n(row.qty,b.qty))return false;}
+    /* numbers as numbers (14 and 14.00 agree), text as text, booleans as booleans */
+    if(NUM_COLS.indexOf(k)>-1){if(!n(row[k],b[k]))return false;}
     else if(k==='skip'||k==='active'){if(!!row[k]!==!!b[k])return false;}
     else if(!t(row[k],b[k]))return false;}
   return true;
@@ -925,19 +1192,27 @@ function saveLine(){
   if(busy||!ln||curId==null)return;
   var v=readLine();if(!v)return;
   var ed=ln;
+  /* Slice 3: every kind sends the same full set, the other kinds' columns null */
+  var FIELDS=['qty','unit','ingredient_cost_id','sub_recipe_id','linked_name','own_name','skip',
+              'guess_pack_qty','guess_pack_unit','guess_pack_price','estimate_cost','note'];
+  var wasGuess=!!(ed.line&&kindOf(ed.line)==='guess');
+  function done(row){
+    if(ln===ed)closeLine();
+    if(!ed.id)showToast('Added '+lineName(row));
+    else if(wasGuess&&ed.linking&&kindOf(row)!=='guess')showToast('Linked to '+lineName(row)+' — the guess is cleared');
+    else showToast('Saved the line');
+  }
   if(!ed.id){
     /* the SAME uuid and position on every try until one is confirmed */
     if(!ed.newId){ed.newId=newUuid();ed.pos=nextPosition(curId);}
-    var body={id:ed.newId,location:LOCATION,draft_id:curId,position:ed.pos,qty:v.qty,unit:v.unit,
-              ingredient_cost_id:v.ingredient_cost_id,linked_name:v.linked_name,own_name:v.own_name,
-              skip:v.skip,note:v.note,active:true};
-    writeLine('POST',ed.newId,body,true,'the line',function(row){
-      if(ln===ed)closeLine();showToast('Added '+lineName(row));
-    });
+    var body={id:ed.newId,location:LOCATION,draft_id:curId,position:ed.pos};
+    FIELDS.forEach(function(f){body[f]=v[f];});
+    body.active=true;
+    writeLine('POST',ed.newId,body,true,'the line',done);
   }else{
-    var pb={qty:v.qty,unit:v.unit,ingredient_cost_id:v.ingredient_cost_id,linked_name:v.linked_name,
-            own_name:v.own_name,skip:v.skip,note:v.note,updated_at:new Date().toISOString()};
-    writeLine('PATCH',ed.id,pb,false,'the line',function(){if(ln===ed)closeLine();showToast('Saved the line');});
+    var pb={};FIELDS.forEach(function(f){pb[f]=v[f];});
+    pb.updated_at=new Date().toISOString();
+    writeLine('PATCH',ed.id,pb,false,'the line',done);
   }
 }
 function removeLine(){
@@ -948,7 +1223,7 @@ function removeLine(){
     if(ln===ed)closeLine();showToast('Removed the line');
   });
 }
-document.getElementById('lineModal').addEventListener('click',function(e){if(e.target===this)closeLine();});
+
 /* ---- toast ---- */
 var LONG_TOAST=6000;
 function showToast(msg,isErr,ms){var t=document.getElementById('toast');t.textContent=(isErr?'⚠ ':'✓ ')+msg;t.classList.toggle('error',!!isErr);t.classList.add('show');clearTimeout(st);st=setTimeout(function(){t.classList.remove('show');},ms||1600);}

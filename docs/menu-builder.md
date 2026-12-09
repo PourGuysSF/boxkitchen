@@ -1,9 +1,11 @@
 # Menu Builder — what a draft dish might cost (B7)
 
-Status, 2026-11-19: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's phone test done with
-his first real dish, *Squash grill cheese*). **Slice 0b shipped** (PR #173; Stephen ran the SQL —
-`menu_draft_lines` is live, 0 rows). **Slice 2 is built** (lines from the price list, on branch
-`menu-builder-slice2`, see "Slice 2 — as built"), waiting on its PR and Stephen's phone check.
+Status, 2026-12-08: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's phone test done with
+his first real dish, *Squash grill cheese*). **Slice 0b shipped** (PR #173). **Slice 2 shipped** (#192,
+lines from the price list) and was **phone-checked 2026-11-23: no box zoomed**. Recipe Costing
+Slice 4 (#200) put the page on `recipe-math.js?v=3` (main has since moved on; the page follows main's
+number). **Slice 3 is built** (guesses and house recipes, branch `menu-builder-slice3`, see "Slice 3 —
+as built"), waiting on its PR and Stephen's phone check.
 Recipe Costing's Slice 3 (`lineCost()`) merged as #187. Every row of "Decisions" is Stephen's; the
 design choices made without asking are under "Decided in planning, not asked" so they can be
 overruled. Worktree `~/Developer/boxkitchen-menu`; each slice gets its own branch from `origin/main`.
@@ -528,7 +530,7 @@ Built from the build ticket's 13 planner rulings (`~/Developer/MENU-SLICE-2-TICK
   `check_recipe_math.py` first and watches that script. Read-only render against live, writes
   blocked: *Squash grill cheese* opens, 0 lines, picker 279 rows (166 tappable, 113 *no price yet*),
   nothing picked.
-- **Not yet:** Stephen's phone check on *Squash grill cheese*.
+- **Phone check passed 2026-11-23** on Stephen's iPhone: no box zoomed in by itself, nothing confusing.
 
 ### Slice 3 — Guesses and house recipes
 
@@ -541,6 +543,41 @@ Built from the build ticket's 13 planner rulings (`~/Developer/MENU-SLICE-2-TICK
 **Done when:** a guess costs through the same `lineCost()` as a real price (proved on a fixture
 where the two give the same cent); an estimate is never kept silently across an amount change; a
 deleted recipe stops its line counting.
+
+### Slice 3 — as built (2026-12-08, branch `menu-builder-slice3`)
+
+Built from the build ticket's 14 planner rulings (`~/Developer/MENU-SLICE-3-TICKET.md`). No database
+change; no `?v=` change of its own.
+
+- **Load:** a fourth GET in the same all-or-nothing group: `Recipes`
+  `select=id,name,category,status&location=eq.Tempest`, no status filter (so archived and deleted are
+  told apart). `LINE_COLS` gains `sub_recipe_id`, the three `guess_*`, `estimate_cost`.
+- **One editor, four kinds:** price-list, not costed on purpose (both unchanged), house recipe, and
+  guess (*Not bought yet — type a name and a guess*). The picker lists priced items and active
+  recipes together (*House recipe · <category>*), then unpriced rows; archived recipes are never
+  offered; nothing is ever pre-selected. `pickItem()` is still the only place a pick is set.
+- **Guess:** name, amount + unit, and *Guessed price: $ for amount unit* (all three or none).
+  Costed only through `RecipeMath.lineCost(…, {…, guess:true})`; the row says **GUESS**. The
+  same-kind check refuses Save with *Type the guess in <unit> or the amount in <kind words>.*
+  **Link to a real price** (saved guess only) reopens the picker with the guess's name and nothing
+  picked; Save nulls the guess.
+- **House recipe:** optional *your estimate for this line* (the line's total, never scaled; $0
+  refused). Changing the amount or unit of a saved estimate shows *amount changed — check your
+  estimate* and refuses Save until the estimate is typed, cleared, kept with **Keep**, or the amount
+  is put back. *recipe deleted — relink* and *recipe renamed — linked as X, now Y — check* stop the
+  line counting; an archived recipe already used still costs, labelled *archived*.
+- **Total:** *includes N guess(es), N estimate(s)* and their names, over costed lines only.
+- **Writes:** every kind sends the same full body (other kinds' fields `null`); edits PATCH the full
+  set; remove is still a PATCH to `active:false`, never a DELETE.
+- **Proved:** `check_menu_builder.py` clean: 23 old + 11 new scenarios, 12 deliberate breaks caught
+  (7 new). The fake table enforces all four named checks. Covered: payloads field by field; the
+  Done-when fixture (guess and real price `===` at 0.875 and 1.0134375); the same-kind check; the
+  estimate never kept across an amount change; deleted, renamed and archived recipes; a failed recipe
+  read; the soft line; retries keep one uuid and one row. `check_recipe_math.py` and
+  `check_styling.py` clean, `FS_REGISTER` unchanged. Read-only render against live, writes blocked:
+  *Squash grill cheese* opens with its one active line; picker 332 rows, 47 house recipes; *aioli*
+  gives 4 matches; nothing picked; no write attempted.
+- **Not yet:** Stephen's phone check on *Squash grill cheese*.
 
 ### Slice 4 — The numbers
 
