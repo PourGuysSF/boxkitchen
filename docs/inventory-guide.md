@@ -10,10 +10,14 @@ is live** — merged as `bac6eb8` (PR #163) and hand-tested in Airplane Mode on 
 real count is now safe to run.** **Slice 5 is live** — merged as `6d85f4f` (PR #164) and checked
 in iOS print preview on 2026-10-20. **Slice 6 is live** — merged as `967e482` (PR #165); its
 Values tab checked by Stephen on 2026-11-02. **The home-page tile went live early** — `7fbd499`
-(PR #166), 2026-11-02 — the one piece of Slice 9 that could not wait. **October is a practice
-month**, counted by Stephen on November 9; the first real count is the end of November (see
-Question 4). **Slice 7 is built** on branch `inventory-slice7`, with one SQL file not yet run:
-see "Slice 7 as built". Every decision below was made by Stephen, in the interview that produced
+(PR #166), 2026-11-02 — the one piece of Slice 9 that could not wait. **Slice 7 is live** —
+merged as `632869a` (PR #167) on 2026-11-02, its SQL run by Stephen the same day (verified
+read-only). **Nothing was counted in October or November**: the November 9 practice count didn't
+happen, and there was no November count at all. **The October practice count is Stephen's
+Dec 14–17 Tempest visit.** **The first real count is December's, counted on January 2, 2027**
+(closed Jan 1), so **the first true food cost % is January's, in early February** (see
+Question 4). **Slice 7b** (a closed month on paper and in a file) is being built on branch
+`inventory-month-record`. Every decision below was made by Stephen, in the interview that produced
 this document or as each slice began. Worktree `~/Developer/boxkitchen-inventory`.
 
 Target file: a new page, `tempest_inventory.html`, copied from `tempest_meat.html` as its
@@ -417,7 +421,7 @@ with background graphics off, and nothing manager-only prints.
 > Stephen the same day in the iOS print preview** (no printer to hand): 15 pages there — iOS's
 > margins and scale run larger than desktop Chrome's 12 — "everything was clear", nothing cut
 > off, and scaling down to fit is fine. **A paper print on Tempest's printer is still
-> untested**; worth one page before October 31. See "Slice 5 as built".
+> untested**; it is part of Stephen's Dec 14–17 Tempest visit. See "Slice 5 as built".
 
 ### Slice 6 — Dollar values (manager)
 
@@ -441,7 +445,7 @@ staff mode shows no dollar figure anywhere, including in the page source's rende
 > the Values tab, and all three lines of the empty October count's total — "$0.00", "October
 > 2026 count · valued at today's prices", "0 of 0 counted rows valued · 217 of 217 not counted
 > yet": "everything looked fine so far."
-> **Values on real numbers are still unchecked**; that is part of the November 9 practice
+> **Values on real numbers are still unchecked**; that is the Dec 14–17 practice
 > count. See "Slice 6 as built".
 
 ### Slice 7 — Close the month (manager)
@@ -467,10 +471,35 @@ after close does not move the closed month.
 >   `docs/inventory-guide-slice7.sql`, run by Stephen. Until now the page wrote the log as a
 >   second request, which a dropped signal could lose (the start log was best-effort; the plan
 >   asked that a reopen not be).
-> - **The hand test is the November 9 practice count**: count, close October as practice, find
+> - **The hand test is the Dec 14–17 practice count** (the November 9 one didn't happen): count, close October as practice, find
 >   it under Previous months, reopen it, close it again.
 >
-> **BUILT 2026-11-02** on `inventory-slice7` — see "Slice 7 as built".
+> **SHIPPED.** Merged to `main` as `632869a` (PR #167) on 2026-11-02; its SQL run by Stephen the
+> same day (verified read-only). See "Slice 7 as built".
+
+### Slice 7b — A closed month on paper and in a file (manager)
+
+What it is for — Stephen, 2026-12-08: *"we should always have paper back ups. everything we
+build needs to be able to be printed … also having them be able to be exported to google drive,
+microsoft or apple documents should be a feature. we always need a contingency plan for loss of
+services."* December's count is January's starting figure; from the day it closes it must exist
+on paper and in a file, whatever happens to Supabase.
+
+- On a closed month's screen (Values → Previous months → View): **Print this month** and
+  **Download (Excel)**. Closed months only — the open month's values move with today's prices.
+- **Manager-only.** Staff never see the buttons, never load the library, never see a `$`.
+- **The paper, the file and the screen tell the same story in the same order**, all from the
+  one `valuation()` the screen uses: same groups, same total to the cent. No second calculation.
+- **Excel via the vendored SheetJS, like Flash**, loaded only when Download is tapped; if it
+  fails to load, an error toast in words and nothing else.
+- File `Tempest_Inventory_<Month>_<YYYY>.xlsx` (`…_practice.xlsx` for practice); one sheet.
+- **Plain values, no formulas.** Money is numbers in `$#,##0.00`; names are text; a line that
+  isn't valued has an **empty** Value cell, never 0, and its reason in words.
+- **Paper never relies on a fill**: *not valued* in words, PRACTICE as a bordered word, the
+  "changed while closing" warning as a bordered box. The count sheet's own print is unchanged;
+  the record does not force a page per place.
+- **Nothing is written to the database.** `loadPrev()`'s select gains `updated_at`, nothing else.
+- Also proves the blank count sheet prints with no count open (Stephen prints it Dec 17).
 
 ### Slice 8 — True food cost %
 
@@ -482,8 +511,19 @@ For any closed month whose previous month is also closed:
 - **Marked incomplete** when either count has unvalued items, with how many. Never shown
   without that mark when it applies.
 
-**The first month this can show is the second month counted.** If the first count is the
-end of October, the first true food cost % is November's, available in early December.
+**The first month this can show is the second month counted.** The first real count is
+December's (counted January 2, 2027), so the first true food cost % is January's, in early
+February.
+
+Settled:
+
+- It never starts from a practice month.
+- **Every read of closed months is paged.** Supabase stops at 1,000 rows without saying so; the
+  manager's Previous-months read is unpaged today and would start dropping rows about five full
+  months in.
+- Panorama bread isn't on the count and is treated as used when bought; the % says so (final
+  call in Slice 8's planning).
+- It prints and exports, like everything else.
 
 **Done when:** the figure matches a hand calculation from the same rows; it is marked
 incomplete whenever it should be; the page never writes to any `flash_*` table.
@@ -953,7 +993,7 @@ the trigger, the bulk upsert and filtered PATCHes; *start* rewritten; *close*, *
 kitchen.css's `.submit-btn` and the choice its `.mode-toggle` — Slice 9 adds *inventory* to those
 sections' `used by:` banners.
 
-### The SQL — `docs/inventory-guide-slice7.sql`, **not yet run**
+### The SQL — `docs/inventory-guide-slice7.sql`, run by Stephen 2026-11-02
 
 - `inventory_counts.practice` (boolean, default false) and `inventory_counts.changed_by` (text,
   always empty at rest).
@@ -1044,7 +1084,7 @@ sections' `used by:` banners.
 - **The SQL on Supabase** — Stephen runs it; its closing select and a read-only check of the new
   columns are what show it. The trigger is then proved on the real database by its own self-test,
   inside the run.
-- **A real close** — the November 9 practice count is the hand test.
+- **A real close** — the Dec 14–17 practice count is the hand test.
 - **Many lines in one upsert**: 217 rows in a single POST is well within PostgREST, but only the
   first real close shows the time it takes on the kitchen's wifi (the write's timeout is 30 s).
 - **A closed month prints** as a plain list, like the Values tab: not designed.
@@ -1106,6 +1146,8 @@ From `CLAUDE.md`, `docs/review-checklist.md`, and Stephen's rules for this windo
 - **`--faint` is inactive text only.** Live secondary text — vendor names, pack sizes — is
   `--grey`.
 - **Print**: every manager-only element and every modal hidden under `@media print`.
+- **Paper and a file**: every screen people work from prints, and every finished record
+  exports (Stephen, 2026-12-08).
 - **The manager PIN and site password are never written into this doc, a PR, or output.**
 
 ---
@@ -1148,7 +1190,12 @@ Exactly as `docs/costing-bulk-entry.md` lays out, and for the same reasons:
 1. ~~Which place each of the 206 items is in~~ — **answered 2026-10-06**, see Slice 0.
 2. ~~Does anything live in two places?~~ — **answered 2026-10-06: yes, 18 items**, mostly
    vinegar-shelf items with backup stock in dry storage. See Slice 0.
-3. **Stock from vendors not on the order guide.** Is there month-end stock from PANORAMA,
+3. ~~Stock from vendors not on the order guide~~ — **answered 2026-12-13.** Panorama is the
+   standing bread order (breads are priced in Recipe Costing, not on the order guide, so not on
+   the count); Osprey isn't being ordered from; **Challenge is the order guide's "Dairy"**;
+   Peach Farm and Aramark had no purchases Sep–Nov. Stephen wants "Dairy" renamed "Challenge"
+   everywhere: an Orders job, after December closes. The original question:
+   **Stock from vendors not on the order guide.** Is there month-end stock from PANORAMA,
    OSPREY, PEACH FARM or CHALLENGE (fish in the freezer, say)? If so it is not counted, and
    the true food cost % is off by its value. And is ARAMARK food? If not, Flash's purchases
    include it anyway — out of scope to change, but the % should say so.
@@ -1158,5 +1205,9 @@ Exactly as `docs/costing-bulk-entry.md` lays out, and for the same reasons:
    November**, so the first true food cost % is **December's**, in early January. Practice
    October must never become November's opening value (Slice 8), and it has to be closed
    before November's count can start, since only one count is open at a time (Slice 7).
-5. **Half a jug.** For a pack of 1, one box with decimals (1.5) — is that how you would count
+   **Updated 2026-12-13:** the November 9 count didn't happen and there was no November count.
+   The October practice count is Stephen's Dec 14–17 visit; **the first real count is
+   December's, counted January 2, 2027**, so the first true food cost % is January's.
+5. ~~Half a jug~~ — **answered: open jugs are counted by however much is left, in decimals,
+   as built.** The original question: **Half a jug.** For a pack of 1, one box with decimals (1.5) — is that how you would count
    an opened jug or bottle, or would you rather it was whole numbers only?
