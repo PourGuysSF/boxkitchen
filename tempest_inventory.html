@@ -155,6 +155,32 @@
   .stock-close-act .mgr-edit-btn{flex:0 0 auto;padding:0 16px}
   /* previous months: one row per closed count, its month and how it closed */
   .stock-prev{align-items:center}
+  /* ── A CLOSED MONTH ON PAPER (Slice 7b) ── every rule is scoped to
+     .stock-record, which only prevHtml() draws, so the count sheet's paper
+     and the open Values tab are untouched. Nothing relies on a fill. */
+  .stock-rec-print{display:none}
+  @media print{
+    .stock-record .stock-rec-print{display:block}
+    /* the page's own "Count sheet" bar is not part of a record */
+    body:has(.stock-record) .date-bar{display:none !important}
+    .stock-record .stock-rec-hint{display:none !important}
+    .stock-record .stock-rec-top{font-size:12pt;font-weight:700;padding:0 0 8px;border-bottom:1.5px solid var(--ink);break-after:avoid;page-break-after:avoid}
+    .stock-record .stock-rec-prac{display:inline-block;border:1.5px solid var(--ink);border-radius:3px;padding:0 5px;margin-left:6px;font-size:10pt;letter-spacing:.08em}
+    .stock-record .stock-rec-foot{font-size:8.5pt;padding-top:10px;margin-top:10px;border-top:1px solid var(--ink)}
+    .stock-record .stock-total{padding:8px 0}
+    .stock-record .stock-total-n{font-size:20pt}
+    .stock-record mark.stock-nv{background:none;padding:0;font-weight:700}
+    .stock-record .stock-warn{background:none;border:1.5px solid var(--ink);border-radius:4px;margin:8px 0}
+    .stock-record .cat-header,.stock-record .stock-place-hd{break-after:avoid;page-break-after:avoid;break-before:auto;page-break-before:auto;padding-left:0;padding-right:0}
+    .stock-record .stock-why{padding:6px 0;break-inside:avoid;page-break-inside:avoid}
+    .stock-record .stock-why-row,.stock-record .stock-why-sub{font-size:9pt}
+    .stock-record .count-row.stock-vrow{min-height:0;padding:3px 0;break-inside:avoid;page-break-inside:avoid}
+    .stock-record .stock-vrow .count-info{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}
+    .stock-record .stock-vrow .count-par{margin-top:0}
+    .stock-record .count-name{font-size:10.5pt}
+    .stock-record .count-par,.stock-record .stock-money-why{font-size:8.5pt}
+    .stock-record .stock-money{font-size:10.5pt}
+  }
   .stock-tag{font-family:var(--font-cond);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--ink);border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:2px}
 
   /* Manager mode is set-up, not counting: the boxes give way to the
@@ -1095,7 +1121,7 @@ function notsHtml(c,whyText,live,bare){
     if(live&&w==='no price')h+='<a class="link-btn stock-cost-link" href="tempest_costing.html">Add prices in Recipe Costing</a>';
     h+='</div>';
   });
-  if(!live)h+='<div class="stock-note">These stay not valued in this month. To value them: reopen it, fix them, and close it again.</div>';
+  if(!live)h+='<div class="stock-note stock-rec-hint">These stay not valued in this month. To value them: reopen it, fix them, and close it again.</div>';
   return h+'</div>';
 }
 /* The report: a total that says what it leaves out, the unvalued lines and
@@ -1330,15 +1356,30 @@ function prevHtml(){
   if(!c||c.status!=='closed')return '<div class="empty">That month is not closed any more.</div><div class="stock-close-act">'+back+'</div>';
   if(!prev||prev.id!==c.id){loadPrev(c.id);return '<div class="empty">Loading the '+esc(monthLabel(c.period))+' count…</div>';}
   var calc=valuation(prev.lines,frozenValue),drift=prev.lines.filter(frozenDrift).length;
-  var h=drift?'<div class="stock-warn">'+drift+(drift===1?' line was':' lines were')+' changed while this month was closing, so '+(drift===1?'its saved value does':'their saved values do')+' not match what was counted. Reopen the month and close it again.</div>':'';
+  var h='<div class="stock-record"><div class="stock-rec-print stock-rec-top">Tempest · '+esc(monthLabel(c.period))+' inventory count'+(c.practice?' <span class="stock-rec-prac">PRACTICE</span>':'')+'</div>';
+  h+=drift?'<div class="stock-warn">'+drift+(drift===1?' line was':' lines were')+' changed while this month was closing, so '+(drift===1?'its saved value does':'their saved values do')+' not match what was counted. Reopen the month and close it again.</div>':'';
   h+=reportHtml(calc,esc(monthLabel(c.period))+' count'+(c.practice?' · practice':'')+' · '+closedLine(c)+' · at that day’s prices','',WHY_FROZEN,false);
   if(!calc.counted)h+='<div class="empty">Nothing was counted in this month.</div>';
   var open=count&&count.id!==c.id?count:null;
-  h+='<div class="stock-note">'+(open?'To reopen this month, close the '+esc(monthLabel(open.period))+' count first — only one count can be open at a time.'
+  h+='<div class="stock-note stock-rec-hint">'+(open?'To reopen this month, close the '+esc(monthLabel(open.period))+' count first — only one count can be open at a time.'
     :'Reopen it to change a number or value a missing price. Its values go back to today’s prices until it is closed again, and the reopen is recorded with your name.')+'</div>';
-  h+='<div class="stock-close-act"><button type="button" class="mgr-edit-btn" id="reopenBtn"'+(open?' disabled':'')+' onclick="reopenMonth('+c.id+')">Reopen '+esc(monthLabel(c.period))+'</button>'+back+'</div>';
+  h+='<div class="stock-close-act"><button type="button" class="mgr-edit-btn" id="reopenBtn"'+(open?' disabled':'')+' onclick="reopenMonth('+c.id+')">Reopen '+esc(monthLabel(c.period))+'</button>'
+    +'<button type="button" class="mgr-edit-btn stock-rec-printbtn" onclick="printRecord()">Print this month</button>'+back+'</div>';
+  h+='<div class="stock-rec-print stock-rec-foot">Printed '+esc(new Date().toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}))+' from the Inventory page</div></div>';
   return h;
 }
+/* Slice 7b: the month is closed, so there is nothing to send first. */
+function printRecord(){
+  if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
+  stampPrinted();
+  window.print();
+}
+/* the footer says when it was printed, not when the screen was drawn */
+function stampPrinted(){
+  var t='Printed '+new Date().toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})+' from the Inventory page';
+  var f=document.querySelectorAll('.stock-rec-foot');for(var i=0;i<f.length;i++)f[i].textContent=t;
+}
+window.addEventListener('beforeprint',stampPrinted);
 function reopenMonth(id){
   if(busy)return stillSaving();
   var c=countById(id);if(!c||c.status!=='closed')return;
