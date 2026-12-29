@@ -157,6 +157,43 @@ CONV_OLD = {"id": 900, "location": "Tempest", "ingredient_cost_id": 4, "from_kin
             "from_qty": 1, "from_unit": "qt", "to_qty": 0.8, "to_unit": "lb",
             "estimate": True, "note": "dry", "updated_at": "2026-11-01T00:00:00Z"}
 
+# Slice 6: recipes inside recipes. Aioli Base ($5 a qt, 1 qt = 2.1 lb as made)
+# inside Jang Aioli three ways (same kind, through the conversion, and the
+# archived Old Aioli at $1.25 a cup). Garlic Confit is incomplete, inside Confit
+# Dip. Spicy Mayo uses Jang (a direct loop from Jang), Hot Mayo uses Spicy Mayo
+# (two steps). Confit Dip holds an orphan recipe link.
+def SL(i, rid, text, qty=None, unit=None, cost=None, sub=None, name=None, skip=False):
+    return {"id": i, "location": "Tempest", "recipe_id": rid, "line_text": text, "occurrence": 1, "component": None,
+            "qty": qty, "unit": unit, "ingredient_cost_id": cost, "sub_recipe_id": sub,
+            "skip": skip, "linked_name": name, "active": True}
+def SR(i, name, cat, text, status="active"):
+    return {"id": i, "name": name, "category": cat, "station": None, "status": status, "ingredients": text}
+SUB_ROWS = [SR(201, "Aioli Base", "Sauce", "1 qt soy sauce"),
+            SR(207, "Confit Dip", "Side", "1 cup garlic confit\n1 tsp salt"),
+            SR(203, "Garlic Confit", "Prep", "1 qt soy sauce\n2 lb garlic"),
+            SR(206, "Hot Mayo", "Sauce", "1 cup spicy mayo"),
+            SR(202, "Jang Aioli", "Sauce", "4 cup aioli base\n8 oz aioli base\n1 cup old aioli"),
+            SR(204, "Old Aioli", "Sauce", "1 cup soy sauce", "archived"),
+            SR(205, "Spicy Mayo", None, "1 cup jang aioli")]
+SUB_LINKS = [SL(301, 201, "1 qt soy sauce", 1, "qt", 8, name="Soy sauce"),
+             SL(302, 202, "4 cup aioli base", 4, "cup", sub=201, name="Aioli Base"),
+             SL(303, 202, "8 oz aioli base", 8, "oz", sub=201, name="Aioli Base"),
+             SL(304, 202, "1 cup old aioli", 1, "cup", sub=204, name="Old Aioli"),
+             SL(305, 203, "1 qt soy sauce", 1, "qt", 8, name="Soy sauce"),
+             SL(306, 204, "1 cup soy sauce", 1, "cup", 8, name="Soy sauce"),
+             SL(307, 205, "1 cup jang aioli", 1, "cup", sub=202, name="Jang Aioli"),
+             SL(308, 206, "1 cup spicy mayo", 1, "cup", sub=205, name="Spicy Mayo"),
+             SL(309, 207, "1 cup garlic confit", 1, "cup", sub=203, name="Garlic Confit"),
+             SL(310, 207, "1 cup aioli", 1, "cup", sub=201, name="Aioli Base")]
+def SY(rid, q, u):
+    return {"id": 650 + rid, "location": "Tempest", "recipe_id": rid, "yield_qty": q, "yield_unit": u,
+            "yield_estimate": False, "portion_qty": None, "portion_unit": None, "updated_at": "2026-12-01T00:00:00Z"}
+SUB_YIELDS = [SY(201, 1, "qt"), SY(202, 2, "qt"), SY(204, 1, "cup")]
+SUB_RCONVS = [{"id": 860, "location": "Tempest", "recipe_id": 201, "from_kind": "weight", "from_qty": 2.1,
+               "from_unit": "lb", "to_qty": 1, "to_unit": "qt", "estimate": False, "note": None,
+               "updated_at": "2026-12-01T00:00:00Z"}]
+SUB_SCEN = '{sub:1,sublost:1,subrconv:1}'
+
 SCENARIOS = ("ok", "fail", "gate", "links", "guards",
              # step 5: the write path
              "write", "hang", "lost", "retry", "reject", "oldlink", "oldfail", "dismiss",
@@ -165,7 +202,9 @@ SCENARIOS = ("ok", "fail", "gate", "links", "guards",
              # Slice 5a: the numbers, Makes and Portion
              "yield", "ylost", "yreject",
              # Slice 5b: a recipe's own conversions
-             "rconv", "rconvask", "rconvlost", "rconvstale")
+             "rconv", "rconvask", "rconvlost", "rconvstale",
+             # Slice 6: recipes inside recipes
+             "sub", "sublost", "subrconv")
 YIELD_SCEN = '{yield:1,ylost:1,yreject:1,rconv:1,rconvask:1,rconvlost:1,rconvstale:1}'
 RCONV_SCEN = '{rconv:1,rconvask:1,rconvlost:1,rconvstale:1}'
 CONV_SCEN = '{conv:1,convask:1,convlost:1,convstale:1,convoz:1}'
@@ -192,6 +231,16 @@ BREAKS = [
     ("a pre-filled recipe-conversion answer", "document.getElementById('rcvQty').value='';", "document.getElementById('rcvQty').value='2.1';", ("rconv", "rconvask")),
     ("a portion figure while incomplete", "portion: costs through '+esc(rconvText(pt.conv))+' as made, and shows when every line is costed",
      "portion: '+portionMoney(pt.cost)+' · costs through '+esc(rconvText(pt.conv))+' as made, and shows when every line is costed", ("rconv",)),
+    # Slice 6
+    ("a loop row tappable in the picker", "priced:!usesRecipe(rec.id,lk.rec.id)});", "priced:true});", ("sub",)),
+    ("sub_recipe_id left out of the payload", "          sub_recipe_id:sub!=null?Number(sub):null,\n", "", ("sub",)),
+    ("a figure on a parent line whose inner recipe is incomplete",
+     "case 'recipe not complete':return '<span>'+amt+'</span>'",
+     "case 'recipe not complete':return '<span>'+amt+'</span><span class=\"rc-cost\">'+esc(fmtMoney(0))+'</span>'", ("sub",)),
+    ("a house recipe pre-picked when it is the only match",
+     "  document.getElementById('pickList').innerHTML=h;\n}",
+     "  document.getElementById('pickList').innerHTML=h;var one=document.querySelectorAll('#pickList .pick-row:not(.pick-off)');if(one.length===1&&/House/.test(one[0].textContent))one[0].click();\n}", ("sub",)),
+    ("a read-back back on 60 s", "  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default", "  });", ("sublost",)),
     ("a rounded line summed (assets/recipe-math.js)", "out.total += ln.cost;",
      "out.total += Math.round(ln.cost * 100) / 100;", ("yield",), "assets/recipe-math.js"),
 ]
@@ -240,7 +289,10 @@ HARNESS = r"""
     if(SCEN==='convstale'){c.pack_qty=1;c.pack_unit='case';}else{c.pack_qty=320;c.pack_unit='oz';}return c;});
   var convs=JSON.parse(JSON.stringify(CONVS)), nextConvId=950;
   var server=JSON.parse(JSON.stringify(LINKS)), nextId=500, loads=0;
-  var H=window.__h={scen:SCEN,reqs:[],writes:[],bad:[],fails:[],log:[],nextWrite:[],nextGet:[],nextConvGet:[],held:[],server:server,convs:convs,checks:[],yields:[],rconvs:RCROWS};
+  var H=window.__h={scen:SCEN,reqs:[],writes:[],bad:[],fails:[],log:[],nextWrite:[],nextGet:[],nextConvGet:[],held:[],refused:[],server:server,convs:convs,checks:[],yields:[],rconvs:RCROWS};
+  var SS=SUB_SCEN[SCEN];
+  if(SS){ROWS=__SUB_ROWS__;server.length=0;__SUB_LINKS__.forEach(function(x){server.push(x);});
+    H.yields=__SUB_YIELDS__;H.rconvs=SCEN==='subrconv'?[]:__SUB_RCONVS__;}
   if(RS)H.yields=SCEN==='rconvstale'?[YR(106,1,'qt',1,'each')]:[YR(106,1,'qt',2,'oz'),YR(104,2,'qt',2,'oz')];
   try{ if(SCEN==='gate')sessionStorage.removeItem('boxkitchen_mgr'); else sessionStorage.setItem('boxkitchen_mgr','1'); }catch(e){}
   function param(u,k){var m=new RegExp('[?&]'+k+'=eq\\.([^&]*)').exec(u);return m?decodeURIComponent(m[1]):null;}
@@ -298,12 +350,22 @@ HARNESS = r"""
   X.prototype.setRequestHeader=function(k,v){this.hdr[k]=v;};
   X.prototype.send=function(body){
     var self=this;
-    H.reqs.push({m:self.m,u:self.u});
+    H.reqs.push({m:self.m,u:self.u,t:self.timeout});
     if(self.m!=='GET'){
       var w={m:self.m,u:self.u,body:body?JSON.parse(body):null,prefer:self.hdr.Prefer||''};
       H.writes.push(w);
-      var okTable=RS?/\/rest\/v1\/(recipe_yields|recipe_conversions)\?/.test(self.u)&&self.m==='POST':YS?/\/rest\/v1\/recipe_yields\?/.test(self.u)&&self.m==='POST':CS?/\/rest\/v1\/ingredient_conversions\?/.test(self.u)&&self.m==='POST':/\/rest\/v1\/recipe_lines\?/.test(self.u);
+      var okTable=SS?(/\/rest\/v1\/recipe_lines\?/.test(self.u)||SCEN==='subrconv'&&/\/rest\/v1\/recipe_conversions\?/.test(self.u)&&self.m==='POST'):RS?/\/rest\/v1\/(recipe_yields|recipe_conversions)\?/.test(self.u)&&self.m==='POST':YS?/\/rest\/v1\/recipe_yields\?/.test(self.u)&&self.m==='POST':CS?/\/rest\/v1\/ingredient_conversions\?/.test(self.u)&&self.m==='POST':/\/rest\/v1\/recipe_lines\?/.test(self.u);
       if(READ_ONLY[SCEN]||self.m==='DELETE'||!okTable){H.bad.push(self.m+' '+self.u);setTimeout(function(){self.onerror&&self.onerror();},5);return;}
+      if(/\/rest\/v1\/recipe_lines\?/.test(self.u)&&self.m==='POST'){
+        var b0=w.body,cur={};
+        server.forEach(function(r){if(Number(r.recipe_id)===b0.recipe_id&&r.line_text===b0.line_text&&Number(r.occurrence)===b0.occurrence)cur=r;});
+        var m0={};for(var a0 in cur)m0[a0]=cur[a0];for(var a1 in b0)m0[a1]=b0[a1];
+        var nn=(m0.ingredient_cost_id!=null?1:0)+(m0.sub_recipe_id!=null?1:0);
+        var tgt=m0.skip?nn===0:(m0.qty>0&&!!String(m0.unit||'').trim()&&nn===1);
+        var self0=m0.sub_recipe_id==null||Number(m0.sub_recipe_id)!==Number(m0.recipe_id);
+        if(!tgt||!self0){H.refused.push((tgt?'recipe_lines_not_itself':'recipe_lines_target')+': '+JSON.stringify(b0));
+          setTimeout(function(){self.status=400;self.responseText='{"message":"check"}';self.onload&&self.onload();},5);return;}
+      }
       var fate=H.nextWrite.shift()||'ok';
       function answer(){var row=apply(w);self.status=self.m==='POST'?201:200;self.responseText=JSON.stringify(row?[row]:[]);self.onload&&self.onload();}
       if(fate==='hang'){H.held.push(answer);return;}
@@ -347,7 +409,7 @@ HARNESS = r"""
   window.XMLHttpRequest=X;
 })();
 </script>
-""".replace("RCONV_SCEN", RCONV_SCEN).replace("GUARDS_SCEN", '{guards:1,oldlink:1,oldfail:1,dismiss:1}').replace("CONV_OLD_SCEN", CONV_OLD_SCEN).replace("CONV_SCEN", CONV_SCEN).replace("YIELD_SCEN", YIELD_SCEN)
+""".replace("SUB_SCEN", SUB_SCEN).replace("RCONV_SCEN", RCONV_SCEN).replace("GUARDS_SCEN", '{guards:1,oldlink:1,oldfail:1,dismiss:1}').replace("CONV_OLD_SCEN", CONV_OLD_SCEN).replace("CONV_SCEN", CONV_SCEN).replace("YIELD_SCEN", YIELD_SCEN)
 
 
 RUNNER = r"""
@@ -493,9 +555,9 @@ setTimeout(function(){
       f.value='old onion';renderPick();
       ok(!document.querySelector('#pickList .pick-row'),'picker: a retired row is not listed');
       f.value='';renderPick();
-      var allRows=[].slice.call(document.querySelectorAll('#pickList .pick-row')),houseRows=allRows.filter(function(r){return /^House recipe/.test(txt(r.querySelector('.pick-v')));});
-      ok(allRows.length-houseRows.length===8,'picker: 7 active rows + 1 guide item with no row, got '+(allRows.length-houseRows.length));
-      ok(houseRows.length===recipes.length-1,'picker (Slice 6): every other active recipe is offered as a house recipe, got '+houseRows.length);
+      var allRows=[].slice.call(document.querySelectorAll("#pickList .pick-row")),houseRs=allRows.filter(function(r){return /^House recipe/.test(txt(r.querySelector('.pick-v')));});
+      ok(allRows.length-houseRs.length===8,'picker: 7 active rows + 1 guide item with no row, got '+(allRows.length-houseRs.length));
+      ok(houseRs.length===recipes.length-1,'picker (Slice 6): every other active recipe is offered as a house recipe, got '+houseRs.length);
       ok(pickId===null,'NOTHING PICKED: clearing the filter picks nothing');
       closeLink();
       ok(!shown(mod),'editor: Cancel closes it');
@@ -1236,6 +1298,166 @@ setTimeout(function(){
       });
     }
 
+    /* ---- Slice 6: recipes inside recipes ---- */
+    function houseRows(){return [].filter.call(document.querySelectorAll('#pickList .pick-row'),function(r){return /^House recipe/.test(txt(r.querySelector('.pick-v')));});}
+    function rowNamed(n){var r=houseRows().filter(function(x){return txt(x.querySelector('.pick-n'))===n;});return r[0]||null;}
+    function innerBtns(i){var el=document.querySelectorAll('#recipeBody .rc-line.tap')[i];return el?el.querySelectorAll('.rc-inner-btn'):[];}
+    function linePosts(){return posts().filter(function(w){return /recipe_lines\?/.test(w.u);});}
+    function checkSub(w,want,label){
+      checkUpsert(w,label);
+      for(var k in want)ok(w.body[k]===want[k],label+': '+k+' = '+JSON.stringify(want[k])+', got '+JSON.stringify(w.body[k]));
+    }
+    if(H.scen==='sub'){
+      step(function(){
+        // a complete two-level parent, to the cent, on its screen and the list
+        ok(rowPer('Jang Aioli')==='$3.72 / qt','sub: the list shows Jang Aioli per qt ($7.4405 / 2); got '+JSON.stringify(rowPer('Jang Aioli')));
+        ok(/^Sauce · \$7\.44 batch · makes 2 qt$/.test(rowPack('Jang Aioli')),'sub: the list shows the batch; got '+JSON.stringify(rowPack('Jang Aioli')));
+        openRecipe(202);
+        var ls=lineStates();
+        ok(ls[0]==='Aioli Base · house recipe · 4 cup $5.00','sub: same kind, 4 cup of a $5 qt = $5.00; got '+JSON.stringify(ls[0]));
+        ok(ls[1]==='Aioli Base · house recipe · 8 oz $1.19 via 1 qt = 2.1 lb as made Change conversion','sub: through the inner conversion, 0.5 lb / 2.1 x $5 = $1.19; got '+JSON.stringify(ls[1]));
+        ok(ls[2]==='Old Aioli · house recipe · archived · 1 cup $1.25','sub: an archived inner recipe costs and reads archived; got '+JSON.stringify(ls[2]));
+        ok(innerBtns(2).length===0,'sub: an archived inner recipe has no button');
+        ok(perTxt()==='$3.72 / qt','sub: the recipe shows its per qt; got '+JSON.stringify(perTxt()));
+        // an incomplete inner recipe
+        openRecipe(207);
+        ls=lineStates();
+        ok(ls[0]==='1 cup uses Garlic Confit, which is not complete Open Garlic Confit','sub: incomplete inner says so; got '+JSON.stringify(ls[0]));
+        ok(!/\$/.test(ls[0]),'sub: no figure on a line whose inner recipe is incomplete');
+        ok(!document.querySelector('#rcTotal .rc-total-per')&&!/\/ /.test(totalTxt()),'sub: the parent shows no per-unit or portion figure');
+        ok(totalTxt()==='Not started · 2 lines','sub: nothing costed yet, so no figure; got '+JSON.stringify(totalTxt()));
+        var b=innerBtns(0)[0];b&&b.click();
+        ok(openId===203&&!shown(document.getElementById('linkModal')),'sub: Open Garlic Confit opens it, not the link editor');
+        // the picker, from Jang Aioli
+        openRecipe(202);openLink(0);
+        ok(pickSub===201&&pickId===null&&txt(document.getElementById('pickChosenV'))==='House recipe'&&txt(document.getElementById('pickChosenN'))==='Aioli Base','sub: an existing recipe link opens with its recipe picked');
+        ok(document.getElementById('lkQty').value==='4'&&document.getElementById('lkUnit').value==='cup','sub: with its amount and unit');
+        ok(txt(document.getElementById('pickHint'))==='Makes 1 qt. Complete.','sub: the hint; got '+JSON.stringify(txt(document.getElementById('pickHint'))));
+        changePick();
+        ok(pickSub===null&&pickId===null,'sub: Change clears both picks');
+        document.getElementById('pickFilter').value='';renderPick();
+        var names=houseRows().map(function(r){return txt(r.querySelector('.pick-n'));}).sort();
+        ok(JSON.stringify(names)==='["Aioli Base","Confit Dip","Garlic Confit","Hot Mayo","Spicy Mayo"]','sub: every other active recipe offered, not itself, not archived; got '+JSON.stringify(names));
+        ok(txt(rowNamed('Aioli Base').querySelector('.pick-v'))==='House recipe · Sauce'&&txt(rowNamed('Spicy Mayo').querySelector('.pick-v'))==='House recipe','sub: vendor line House recipe · category');
+        ['Spicy Mayo','Hot Mayo'].forEach(function(n){var r=rowNamed(n);
+          ok(r&&r.classList.contains('pick-off')&&/uses this recipe — can’t go inside it/.test(txt(r)),'sub: '+n+' (a loop) is listed and cannot be tapped');
+          r&&r.click();});
+        ok(pickSub===null,'sub: tapping a loop row picks nothing');
+        pickItem(205,'recipe');pickItem(206,'recipe');pickItem(202,'recipe');pickItem(204,'recipe');
+        ok(pickSub===null&&pickId===null,'sub: pickItem refuses a direct loop, a two-step loop, itself and an archived recipe');
+        ok(!rowNamed('Aioli Base').classList.contains('pick-off'),'sub: a house recipe is tappable');
+        document.getElementById('pickFilter').value='garlic confit';renderPick();
+        ok(document.querySelectorAll('#pickList .pick-row:not(.pick-off)').length===1&&pickSub===null&&pickId===null,'sub: NOTHING PICKED when one recipe is the only match');
+        rowNamed('Garlic Confit').click();
+        ok(pickSub===203,'sub: a tap picks it');
+        ok(txt(document.getElementById('pickHint'))==='Makes — not set'||/No Makes yet: set it on Garlic Confit first\./.test(txt(document.getElementById('pickHint'))),'sub: no Makes hint; got '+JSON.stringify(txt(document.getElementById('pickHint'))));
+        document.getElementById('lkQty').value='4';document.getElementById('lkUnit').value='cup';showLinkState();
+        ok(txt(document.getElementById('lkPreview'))==='4 cup · costs when Garlic Confit is complete and has Makes','sub: preview of an incomplete recipe; got '+JSON.stringify(txt(document.getElementById('lkPreview'))));
+        changePick();pick('aioli base');document.getElementById('lkQty').value='8';document.getElementById('lkUnit').value='oz';showLinkState();
+        ok(txt(document.getElementById('lkPreview'))==='8 oz → $1.19 via 1 qt = 2.1 lb as made','sub: preview through the conversion; got '+JSON.stringify(txt(document.getElementById('lkPreview'))));
+        closeLink();
+        ok(pickSub===null&&pickId===null,'sub: Cancel clears both picks');
+        // the old recipe link, then a recipe pick saved
+        openRecipe(207);openLink(1);
+        var ob=document.querySelector('#lkOld .lk-old-btn');
+        ok(ob&&txt(ob)==='Use the old link: Aioli Base · house recipe, 1 cup','sub: the old recipe link is offered; got '+JSON.stringify(txt(ob)));
+        ob&&ob.click();
+        ok(pickSub===201&&document.getElementById('lkQty').value==='1'&&document.getElementById('lkUnit').value==='cup','sub: the old link fills the pick through pickItem');
+        ok(linePosts().length===0,'sub: filling writes nothing');
+        document.getElementById('lkSave').click();
+      });
+      step(function(){
+        checkSub(linePosts()[0]||{body:{}},{recipe_id:207,line_text:'1 tsp salt',occurrence:1,qty:1,unit:'cup',ingredient_cost_id:null,sub_recipe_id:201,linked_name:'Aioli Base',skip:false,active:true},'sub recipe pick');
+        ok(/Linked/.test(toast())&&!shown(document.getElementById('linkModal')),'sub: saved, closed, says Linked');
+        ok(lineStates()[1]==='Aioli Base · house recipe · 1 cup $1.25','sub: the line costs at once; got '+JSON.stringify(lineStates()[1]));
+        openLink(1);
+        ok(pickSub===201,'sub: reopens on the recipe');
+        changePick();pick('soy');document.getElementById('lkQty').value='1';document.getElementById('lkUnit').value='tsp';showLinkState();
+        document.getElementById('lkSave').click();
+      });
+      step(function(){
+        checkSub(linePosts()[1]||{body:{}},{ingredient_cost_id:8,sub_recipe_id:null,linked_name:'Soy sauce',qty:1,unit:'tsp'},'sub price pick');
+        var r=rowsFor(207,'1 tsp salt');
+        ok(r.length===1&&r[0].sub_recipe_id===null&&r[0].ingredient_cost_id===8,'sub: recipe -> price, one row, the recipe cleared; got '+JSON.stringify(r));
+        openLink(1);document.getElementById('lkSkip').click();
+      });
+      step(function(){
+        checkSub(linePosts()[2]||{body:{}},{skip:true,ingredient_cost_id:null,sub_recipe_id:null,qty:null,unit:null,linked_name:null},'sub skip');
+        var r=rowsFor(207,'1 tsp salt');
+        ok(r.length===1&&r[0].sub_recipe_id===null&&r[0].ingredient_cost_id===null&&r[0].skip===true,'sub: price -> skip, one row, both cleared');
+        openLink(1);pick('aioli base');document.getElementById('lkQty').value='2';document.getElementById('lkUnit').value='cup';showLinkState();
+        H.nextWrite.push('hang');
+        var sv=document.getElementById('lkSave');sv.click();sv.click();saveLink();writeLink(false);
+      });
+      step(function(){
+        ok(linePosts().length===4,'sub: a double tap (and direct calls) make one write, got '+linePosts().length);
+        H.release();
+      });
+      step(function(){
+        var r=rowsFor(207,'1 tsp salt');
+        ok(r.length===1&&r[0].sub_recipe_id===201&&r[0].ingredient_cost_id===null&&r[0].skip===false,'sub: skip -> recipe, ONE row throughout; got '+JSON.stringify(r));
+        ok(lineStates()[1]==='Aioli Base · house recipe · 2 cup $2.50','sub: costs $2.50; got '+JSON.stringify(lineStates()[1]));
+        ok(H.refused.length===0,'sub: every write passes the table checks; got '+JSON.stringify(H.refused));
+        // the fake itself refuses what the table would
+        api('POST','recipe_lines',UPSERT,{location:'Tempest',recipe_id:207,line_text:'1 tsp salt',occurrence:1,qty:1,unit:'cup',ingredient_cost_id:8,sub_recipe_id:201,skip:false,active:true},function(rr,st){H.bothStatus=st;},API_TIMEOUT,'resolution=merge-duplicates,return=representation');
+        api('POST','recipe_lines',UPSERT,{location:'Tempest',recipe_id:207,line_text:'1 tsp salt',occurrence:1,qty:1,unit:'cup',ingredient_cost_id:null,sub_recipe_id:207,skip:false,active:true},function(rr,st){H.selfStatus=st;},API_TIMEOUT,'resolution=merge-duplicates,return=representation');
+      });
+      step(function(){
+        ok(H.bothStatus===400&&H.selfStatus===400&&H.refused.length===2,'sub: the fake refuses both targets set, and a recipe inside itself');
+        ok(rowsFor(207,'1 tsp salt')[0].sub_recipe_id===201,'sub: a refused write changes nothing');
+        H.refused=[];
+        ok(H.writes.every(function(w){return /\/rest\/v1\/recipe_lines\?/.test(w.u)&&w.m!=='DELETE';}),'sub: the link editor writes recipe_lines only, never DELETE');
+      });
+    }
+    if(H.scen==='sublost'){
+      step(function(){openRecipe(207);openLink(1);pick('aioli base');document.getElementById('lkQty').value='1';document.getElementById('lkUnit').value='cup';showLinkState();
+        H.nextWrite.push('lost');H.nextGet.push('fail');document.getElementById('lkSave').click();});
+      step(function(){
+        var rb=H.reqs.filter(function(q){return q.m==='GET'&&/recipe_lines\?/.test(q.u)&&/line_text=eq\./.test(q.u);});
+        ok(rb.length===1&&rb[0].t===15000,'sublost: the read-back waits 15 s; got '+JSON.stringify(rb.map(function(q){return q.t;})));
+        ok(/Could not confirm/.test(toast())&&shown(document.getElementById('linkModal')),'sublost: says it could not confirm');
+        document.getElementById('lkSave').click();
+      });
+      step(function(){
+        ok(rowsFor(207,'1 tsp salt').length===1&&rowsFor(207,'1 tsp salt')[0].sub_recipe_id===201,'sublost: DROPPED RESPONSE + RETRY: one row');
+        openLink(1);document.getElementById('lkQty').value='3';showLinkState();
+        H.nextWrite.push('reject');document.getElementById('lkSave').click();
+      });
+      step(function(){
+        ok(Number(rowsFor(207,'1 tsp salt')[0].qty)===1&&/refused/.test(toast()),'sublost: a refused write writes nothing');
+        closeLink();
+        var n=H.reqs.length;
+        convReadBack({ingredient_cost_id:8,from_kind:'weight'},function(){});
+        yieldReadBack({recipe_id:201},function(){});
+        rconvReadBack({recipe_id:201,from_kind:'weight'},function(){});
+        var t=H.reqs.slice(n).map(function(q){return q.t;});
+        ok(JSON.stringify(t)==='[15000,15000,15000]','sublost: the conversion, Makes and recipe-conversion read-backs wait 15 s; got '+JSON.stringify(t));
+        H.nextWrite.push('lost');dismissLink(310);
+      });
+      step(function(){
+        var g=H.reqs.filter(function(q){return q.m==='GET'&&/recipe_lines\?select=id,active/.test(q.u);});
+        ok(g.length===1&&g[0].t===15000,'sublost: Dismiss\'s fallback read waits 15 s; got '+JSON.stringify(g.map(function(q){return q.t;})));
+        ok(H.reqs.filter(function(q){return q.m==='GET'&&!/line_text=eq\.|select=id,active|recipe_id=eq\.|ingredient_cost_id=eq\./.test(q.u);}).every(function(q){return q.t===60000;}),'sublost: page loads keep 60 s');
+      });
+    }
+    if(H.scen==='subrconv'){
+      step(function(){
+        openRecipe(202);
+        var ls=lineStates();
+        ok(ls[1]==='Aioli Base · house recipe · 8 oz needs a conversion — Aioli Base is made by the qt Set conversion','subrconv: the line needs a conversion; got '+JSON.stringify(ls[1]));
+        innerBtns(1)[0].click();
+        ok(rcvShown()&&!shown(document.getElementById('linkModal')),'subrconv: Set conversion opens the recipe conversion window, not the link editor');
+        ok(txt(document.getElementById('rcvSub'))==='Aioli Base · makes 1 qt'&&rcvVal('rcvToUnit')==='oz'&&rcvVal('rcvQty')==='','subrconv: for the inner recipe, at the line unit, answer empty');
+        ok(txt(document.getElementById('rcvUsed'))==='Used by 1 line in 1 recipe: Jang Aioli.','subrconv: Used by names the parent; got '+JSON.stringify(txt(document.getElementById('rcvUsed'))));
+        rcvType('2.1','lb');document.getElementById('rcvSave').click();
+      });
+      step(function(){
+        ok(H.rconvs.length===1&&H.rconvs[0].recipe_id===201,'subrconv: one row for the inner recipe');
+        ok(lineStates()[1]==='Aioli Base · house recipe · 8 oz $1.19 via 1 qt = 2.1 lb as made Change conversion','subrconv: after saving, the parent line costs; got '+JSON.stringify(lineStates()[1]));
+        ok(openId===202,'subrconv: still on the parent');
+      });
+    }
+
     if(steps.length){
       H.async=true;
       (function run(i){
@@ -1257,7 +1479,14 @@ setTimeout(function(){
       ok(lines.every(function(x){return /^reads: /.test(x[3]);}),'live: every line shows what it reads');
       var flat=all.map(function(x){return [x[0],x[1],x[2]];});
       ok(JSON.stringify(flat)===JSON.stringify(LIVE.expect),'live: every line and header, in order, under its recipe');
-      H.live={recipes:lr.length,lines:lines.length,headers:heads.length};
+      // Slice 6: the picker offers every other active recipe as a house recipe
+      var ml=recipes.filter(function(x){return x.name==='Meyer Lemon Aioli';})[0];
+      ok(!!ml,'live: Meyer Lemon Aioli is an active recipe');
+      var offered=null;
+      if(ml){openRecipe(ml.id);openLink(linesOf(ml).findIndex(function(l){return !l.header;}));changePick();document.getElementById('pickFilter').value='';renderPick();
+        offered=[].filter.call(document.querySelectorAll('#pickList .pick-row'),function(r){return /^House recipe/.test(txt(r.querySelector('.pick-v')));}).length;
+        ok(offered===LIVE.recipes-1,'live: Meyer Lemon Aioli\'s picker offers '+(LIVE.recipes-1)+' house recipes, got '+offered);closeLink();closeRecipe();}
+      H.live={recipes:lr.length,lines:lines.length,headers:heads.length,offered:offered};
     }
   }catch(e){H.fails.push('threw: '+e);}
   H.finish=function(){
@@ -1295,7 +1524,9 @@ def build_page(rows, live=None, costs=COSTS, orders=ORDERS, convs=(), brk=None):
                       .replace("__ORDERS__", json.dumps(orders)).replace("__CONVS__", json.dumps(list(convs))).replace("__LINKS__", json.dumps(LINKS))
                       .replace("__LINKS_GUARDS__", json.dumps(LINKS_GUARDS)).replace("__PORK__", json.dumps(PORK))
                       .replace("__PASTA__", json.dumps(PASTA)).replace("__LINKS_CONV__", json.dumps(LINKS_CONV))
-                      .replace("__CONV_OLD__", json.dumps(CONV_OLD)))
+                      .replace("__CONV_OLD__", json.dumps(CONV_OLD)).replace("__SUB_ROWS__", json.dumps(SUB_ROWS))
+                      .replace("__SUB_LINKS__", json.dumps(SUB_LINKS)).replace("__SUB_YIELDS__", json.dumps(SUB_YIELDS))
+                      .replace("__SUB_RCONVS__", json.dumps(SUB_RCONVS)))
     src = src.replace(marker, harness + marker, 1)
     src = re.sub(r'<link rel="preconnect"[^>]*>\s*', '', src)
     src = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\s*', '', src)
@@ -1409,8 +1640,8 @@ def main():
             for x in fails:
                 print("  " + x)
             return 1
-        print("recipe costing guard (live): clean - %d recipes, %d lines, %d part headers rendered, no writes (%d assertions)"
-              % (got["recipes"], got["lines"], got["headers"], total))
+        print("recipe costing guard (live): clean - %d recipes, %d lines, %d part headers rendered, %s house recipes offered, no writes (%d assertions)"
+              % (got["recipes"], got["lines"], got["headers"], got.get("offered"), total))
         return 0
 
     fails, total, _ = run_all(chrome, build_page(RECIPES), SCENARIOS)
