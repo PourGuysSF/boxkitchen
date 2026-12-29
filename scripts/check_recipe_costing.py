@@ -572,11 +572,11 @@ setTimeout(function(){
     function pick(word){var f=document.getElementById('pickFilter');f.value=word;renderPick();var r=document.querySelector('#pickList .pick-row:not(.pick-off)');r&&r.click();}
     function toast(){return txt(document.getElementById('toast'));}
     function keysOf(w){return JSON.stringify(Object.keys(w.body).sort());}
-    var LINK_KEYS=JSON.stringify(['active','component','ingredient_cost_id','line_text','linked_name','location','occurrence','qty','recipe_id','skip','unit','updated_at']);
+    var LINK_KEYS=JSON.stringify(['active','component','ingredient_cost_id','line_text','linked_name','location','occurrence','qty','recipe_id','skip','sub_recipe_id','unit','updated_at']);
     function checkUpsert(w,label){
       ok(/\/rest\/v1\/recipe_lines\?on_conflict=recipe_id,line_text,occurrence$/.test(w.u),label+': POST recipe_lines?on_conflict=recipe_id,line_text,occurrence; got '+w.u);
       ok(/resolution=merge-duplicates/.test(w.prefer),label+': Prefer: resolution=merge-duplicates; got '+w.prefer);
-      ok(keysOf(w)===LINK_KEYS,label+': exactly the columns of ruling 7, never sub_recipe_id; got '+keysOf(w));
+      ok(keysOf(w)===LINK_KEYS,label+': exactly the columns of Slice 6 ruling 6, both targets; got '+keysOf(w));
       ok(typeof w.body.updated_at==='string'&&!isNaN(Date.parse(w.body.updated_at)),label+': updated_at is a timestamp');
     }
     var steps=[];

@@ -911,7 +911,7 @@ function showLinkState(){
   if(pickSub!=null){
     document.getElementById('lkOzHint').style.display='none';
     pv.innerHTML=subPreview(pickSub,v);
-    document.getElementById('lkSave').disabled=true;   // Slice 6 step 3: Save for a recipe is wired in step 4
+    document.getElementById('lkSave').disabled=saving||!(v.qty>0&&v.unit);
     return;
   }
   var oz=!!c&&v.unit==='oz'&&RecipeMath.unitKind(c.pack_unit)==='volume';
@@ -1066,7 +1066,7 @@ function convReadBack(p,cb){
     var row=r[0]||null;
     var same=!!row&&row.from_unit===p.from_unit&&Number(row.to_qty)===p.to_qty&&row.to_unit===p.to_unit&&!!row.estimate===p.estimate&&(row.note||null)===p.note;
     cb(row,same);
-  });
+  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default
 }
 function landConv(row){
   for(var i=0;i<convs.length;i++)if(Number(convs[i].ingredient_cost_id)===Number(row.ingredient_cost_id)&&convs[i].from_kind===row.from_kind){convs[i]=row;return;}
@@ -1186,7 +1186,7 @@ function yieldReadBack(p,cb){
     var same=!!row&&n(row.yield_qty)===p.yield_qty&&(row.yield_unit||null)===p.yield_unit&&!!row.yield_estimate===p.yield_estimate
       &&n(row.portion_qty)===p.portion_qty&&(row.portion_unit||null)===p.portion_unit;
     cb(row,same);
-  });
+  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default
 }
 function landYield(row){
   for(var i=0;i<yields.length;i++)if(Number(yields[i].recipe_id)===Number(row.recipe_id)){yields[i]=row;return;}
@@ -1364,7 +1364,7 @@ function rconvReadBack(p,cb){
     var same=!!row&&Number(row.from_qty)===p.from_qty&&row.from_unit===p.from_unit&&Number(row.to_qty)===p.to_qty
       &&row.to_unit===p.to_unit&&!!row.estimate===p.estimate&&(row.note||null)===p.note;
     cb(row,same);
-  });
+  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default
 }
 function landRconv(row){
   for(var i=0;i<rconvs.length;i++)if(Number(rconvs[i].recipe_id)===Number(row.recipe_id)&&rconvs[i].from_kind===row.from_kind){rconvs[i]=row;return;}
@@ -1421,12 +1421,15 @@ function answerOf(r,status){
   return 'unknown';
 }
 function payloadFor(skip){
-  var v=editorValues(),line=lk.line,c=skip?null:costById[v.pick];
+  var v=editorValues(),line=lk.line,sub=skip?null:pickSub,c=skip||sub!=null?null:costById[v.pick];
+  /* Slice 6 ruling 6: BOTH targets always sent (one null), so a switch between
+     a price and a recipe never merges into a row with both set. */
   return {location:LOCATION,recipe_id:Number(lk.rec.id),line_text:line.text,occurrence:line.occurrence,
           component:line.part||null,
           qty:skip?null:v.qty,unit:skip?null:v.unit,
-          ingredient_cost_id:skip?null:Number(c.id),
-          skip:!!skip,linked_name:skip?null:nameOf(c),
+          ingredient_cost_id:c?Number(c.id):null,
+          sub_recipe_id:sub!=null?Number(sub):null,
+          skip:!!skip,linked_name:skip?null:sub!=null?recipeById(sub).name:nameOf(c),
           active:true,updated_at:new Date().toISOString()};
 }
 function landLink(row){
@@ -1440,16 +1443,17 @@ function readBack(p,cb){
     if(!okRows(r,status)){cb(null,false);return;}
     var row=r[0]||null;
     var same=!!row&&row.active===true&&!!row.skip===p.skip&&Number(row.ingredient_cost_id||0)===Number(p.ingredient_cost_id||0)
+      &&Number(row.sub_recipe_id||0)===Number(p.sub_recipe_id||0)
       &&(p.skip||(Number(row.qty)===p.qty&&row.unit===p.unit));
     cb(row,same);
-  });
+  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default
 }
 function saveLink(){writeLink(false);}
 function skipLine(){writeLink(true);}
 function writeLink(skip){
   if(saving||!lk)return;                      // a second tap while one is out does nothing
   var v=editorValues();
-  if(!skip&&!(v.pick!=null&&costById[v.pick]&&v.qty>0&&v.unit))return;
+  if(!skip&&!((v.pick!=null&&costById[v.pick]||pickSub!=null&&recipePickable(pickSub))&&v.qty>0&&v.unit))return;
   var p=payloadFor(skip),oldId=skip?null:lk.oldId,mine=lk;
   lockEditor(true);
   api('POST','recipe_lines',UPSERT,p,function(r,status){
@@ -1492,7 +1496,7 @@ function dismissLink(id){
       delete dismissing[id];
       if(okRows(r2,s2)&&r2[0]&&r2[0].active===false){links=links.filter(function(k){return Number(k.id)!==id;});rerender();showToast('Dismissed');return;}
       setDismissBusy(id,false);showToast('Could not confirm. Tap Dismiss to try again.',true,6000);
-    });
+    },API_TIMEOUT);
   },API_TIMEOUT);
 }
 function setDismissBusy(id,on){var b=document.querySelector('.rc-dismiss[data-id="'+id+'"]');if(b){b.disabled=on;b.textContent=on?'Dismissing…':'Dismiss';}}
