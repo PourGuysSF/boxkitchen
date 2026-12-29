@@ -493,7 +493,9 @@ setTimeout(function(){
       f.value='old onion';renderPick();
       ok(!document.querySelector('#pickList .pick-row'),'picker: a retired row is not listed');
       f.value='';renderPick();
-      ok(document.querySelectorAll('#pickList .pick-row').length===8,'picker: 7 active rows + 1 guide item with no row, got '+document.querySelectorAll('#pickList .pick-row').length);
+      var allRows=[].slice.call(document.querySelectorAll('#pickList .pick-row')),houseRows=allRows.filter(function(r){return /^House recipe/.test(txt(r.querySelector('.pick-v')));});
+      ok(allRows.length-houseRows.length===8,'picker: 7 active rows + 1 guide item with no row, got '+(allRows.length-houseRows.length));
+      ok(houseRows.length===recipes.length-1,'picker (Slice 6): every other active recipe is offered as a house recipe, got '+houseRows.length);
       ok(pickId===null,'NOTHING PICKED: clearing the filter picks nothing');
       closeLink();
       ok(!shown(mod),'editor: Cancel closes it');
