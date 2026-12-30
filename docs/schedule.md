@@ -2,7 +2,8 @@
 
 Status: **plan v1, approved by Stephen 2026-11-02** ("everything looks good"), including the
 suggested answers to the four questions at the end. **Slice 0 is closed** (2026-11-02): the four tables are live and seeded.
-**Slices 1 – 3b live** (tile #189, 2026-11-19); **Slice 4 (the paper copy) built 2026-11-23, not yet merged.**
+**Slices 1 – 4 live** (tile #189, 2026-11-19; the paper copy #197, 2026-11-23, iPhone-checked
+2026-12-30). **Next: Slice 5**, the people and the standing notes.
 Every decision below was made by Stephen, in the brief that started this window or in the
 four questions that followed it. Planned in one window; built in a second, from
 `~/Developer/SCHEDULE-TICKET.md`. Worktree `~/Developer/boxkitchen-schedule`, branch
@@ -497,7 +498,26 @@ every state is readable in black and white.
 >   **one page** each for Nov 22 – 28 from Day view, Week view in manager mode, and
 >   Nov 29 – Dec 5 (empty). Room left at the foot for more hires.
 > - Jose V.'s 11/27 REQUEST is real (changed on the page 11-19, confirmed by Stephen 11-23).
-> - **iPhone print-preview check:** recorded here after the merge.
+> - **iPhone print-preview check:** below.
+>
+> **Shipped 2026-11-23** as PR #197 (squash `74827b7`). **iPhone print-preview check
+> (2026-12-30, Stephen, live page, Safari, Landscape, Cancel each time; nothing printed, nothing
+> saved):** every check passed.
+> - **Dec 27, 2026 – Jan 2, 2027**, the week the page opened on (empty, and it turns both the
+>   month and the year): **one page**; the title carries both years; dates 12/27 – 12/31, then
+>   1/1, 1/2; every name, every box an empty square; the three standing notes on their days;
+>   Games & events empty; no buttons, no shaded day, no "Updated …" line.
+> - **Nov 22 – 28** (full): **one page**; 4 day crew and 7 night crew, nothing cut off; OFF
+>   and REQUEST as words, REQUEST boxed; Thanksgiving 11/26 OFF for everyone; the note rows;
+>   `49ers home 5:20` (11/22) and Football (11/23, 11/26); "Updated …" at the foot; no buttons,
+>   no shaded day.
+> - **The same week from the other view** (Day ↔ Week): the same single page.
+> - **The same week in manager mode:** the same page — no Copy button, no box count, no `+`,
+>   no buttons.
+>
+> The ticket's empty week, Nov 29 – Dec 5, was swapped for the current week, which shows the
+> same blank boxes and adds the year turn. No page printed on the kitchen printer (optional).
+> **Slice 4 done.**
 
 ### Slice 5 — The people and the standing notes (manager)
 
