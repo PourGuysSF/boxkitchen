@@ -90,6 +90,11 @@
   .mb-total{margin-top:12px;padding:11px 14px;border:1px solid var(--edge);border-radius:6px;font-size:0.85rem;color:var(--grey)}
   .mb-total-head{font-size:1.05rem;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
   .mb-total-row{margin-top:5px}
+  /* used by: Slice 4 numbers - the verdict word (bold, never a hue), the list's
+     third line, the dish screen's "Not saved yet" */
+  .mb-verdict{font-weight:700;color:var(--ink)}
+  .mb-row-more{font-size:0.76rem;color:var(--grey);margin-top:2px}
+  .mb-unsaved{font-weight:700;color:var(--ink)}
   #dLinesBox .link-btn:disabled,#lineModal .link-btn:disabled,#pickChange:disabled{color:var(--faint);background:transparent;border-color:var(--edge);border-style:dashed;cursor:default}
   #dLines.is-saving .mb-line{cursor:default}
 
@@ -132,8 +137,24 @@
   .modal input[type="text"].dish-input.mb-flag{background:var(--yellow);border:2px solid var(--ink)}
   .lk-warn{margin-top:7px;font-size:0.85rem;color:var(--ink)}
   .lk-warn .link-btn{display:block;width:100%;min-height:44px;margin-top:6px;color:var(--ink);border-color:var(--edge)}
+  /* used by: Slice 4 print - the two Print buttons, print-only lines, #printDish */
+  .mb-print{min-height:44px;margin-top:12px}
+  .subrow .mb-print{margin-top:0}
+  .mb-print-only,#printDish{display:none}
+  #printDish{padding:20px}
+  #printDish h2{font-size:1.3rem;margin-bottom:4px}
+  .mb-pmeta{margin-bottom:12px}
+  #printDish .mb-total{margin-top:12px}
+  .mb-pnotes{margin-top:12px;white-space:pre-wrap}
+  #listBody .mb-printed{padding:8px 20px;font-size:0.85rem}
   @media print{
     #lineModal{display:none !important}
+    .mb-print-only{display:block !important}
+    body.mb-dish-open #app{display:none !important}
+    body.mb-dish-open #printDish{display:block !important}
+    body:not(.mb-dish-open) #printDish{display:none !important}
+    .ing-row,.mb-line,.mb-total-row,.mb-total-head,.mb-print-only,.mb-pnotes{break-inside:avoid}
+    .mb-verdict{font-weight:700 !important}
     /* paper is the list: no buttons, no filter, no "Show dropped" control */
     .dropped-bar .toggle{display:none !important}
   }
@@ -166,13 +187,17 @@
   </div>
   <div class="subrow">
     <div class="count-tag" id="countTag">—</div>
+    <button class="link-btn mb-print" id="printMenu" onclick="printPage()">Print the menu</button>
   </div>
 </div>
 
-<div class="intro">Draft dishes for R&amp;D. Each one moves Idea → Testing → Ready, or is dropped. What a dish costs comes in a later update.</div>
+<div class="intro">Draft dishes for R&amp;D. Each one moves Idea → Testing → Ready, or is dropped. Costs follow today's prices.</div>
 
 <div id="listBody"><div class="loading"><div class="spinner"></div><p>Loading…</p></div></div>
 </div>
+<!-- Slice 4: the dish on paper. Outside every modal (kitchen.css hides them in
+     print); hidden on screen always; printed instead of #app while a dish is open. -->
+<div id="printDish"></div>
 
 <!-- New dish: the name only -->
 <div class="modal-bg" id="newModal">
@@ -240,6 +265,7 @@
       <div class="mb-total" id="dTotal"></div>
     </div>
 
+    <button class="link-btn mb-print" id="printDishBtn" onclick="printPage()">Print this dish</button>
     <div class="modal-btns" style="margin-top:18px">
       <button class="modal-btn cancel" id="dBack" onclick="closeDish()">← Menu</button>
       <button class="modal-btn save" id="dSave" onclick="saveDish()">Save</button>
@@ -419,12 +445,12 @@ function loadLines(gen){
     if(gen!==loadGen)return;
     if(!Array.isArray(r))bad=true;else got[k]=r;
     if(--left)return;
-    if(bad){linesError=true;renderDishLines();return;}
+    if(bad){linesError=true;renderDishLines();render();return;}
     costs=got.c;costById={};costs.forEach(function(c){costById[c.id]=c;});
     orderItems=got.o;orderById={};orderItems.forEach(function(o){orderById[o.id]=o;});
     recipes=got.r;recipeById={};recipes.forEach(function(x){recipeById[x.id]=x;});
     lines=got.l;linesLoaded=true;
-    renderDishLines();if(ln)renderPick();
+    renderDishLines();render();if(ln)renderPick();
   }
   api('GET','menu_draft_lines',LINE_COLS+'&location=eq.'+LOCATION+'&active=eq.true',null,function(r){done('l',r);});
   api('GET','ingredient_costs','select=id,name,order_item_id,pack_qty,pack_unit,pack_price,active&location=eq.'+LOCATION,null,function(r){done('c',r);});
@@ -448,10 +474,10 @@ function byMenu(a,b){return (STATUS_RANK[a.status]-STATUS_RANK[b.status])||Strin
 function plural(n,w){return n+' '+w+(n===1?'':'s');}
 function dishRow(d){
   var dropped=d.status==='dropped';
-  var sub=(d.menu_price!=null?money(d.menu_price):'no menu price yet')+' · costs come later';
+  var sub=dishNumbersHtml(d);
   return '<div class="ing-row'+(dropped?' retired':'')+'" data-id="'+esc(d.id)+'" onclick="rowTap(this)">'+
-    '<div class="ing-main"><div class="ing-name">'+esc(d.name)+'</div><div class="ing-pack">'+esc(sub)+'</div></div>'+
-    (dropped?'<button class="link-btn retire restore" onclick="event.stopPropagation();restore(this.parentNode.getAttribute(\'data-id\'))"'+(busy?' disabled':'')+'>Restore</button>'
+    '<div class="ing-main"><div class="ing-name">'+esc(d.name)+'</div><div class="ing-pack">'+sub.line2+'</div>'+(sub.line3?'<div class="mb-row-more">'+esc(sub.line3)+'</div>':'')+'</div>'+
+    (dropped?'<div class="mb-print-only uc">Dropped</div><button class="link-btn retire restore" onclick="event.stopPropagation();restore(this.parentNode.getAttribute(\'data-id\'))"'+(busy?' disabled':'')+'>Restore</button>'
             :'<div class="ing-cost"><div class="uc">'+STATUS_WORD[d.status]+'</div></div>')+
   '</div>';
 }
@@ -470,8 +496,9 @@ function render(){
   var shown=live.filter(function(d){return hasAll(d.name,ws);}).sort(byMenu);
   var target=' · target '+TARGET_LOW+'–'+TARGET_HIGH+'%';
   tag.innerHTML=(ws.length?'<b>'+shown.length+'</b> of '+plural(live.length,'draft'):'<b>'+live.length+'</b> '+(live.length===1?'draft':'drafts'))+target;
-  var h='';
-  if(!drafts.length)h='<div class="empty">No draft dishes yet.<br>Tap ＋ New dish to start one.</div>';
+  var h='<div class="mb-print-only mb-printed">'+esc(printedText())+'</div>';
+  if(ws.length)h+='<div class="mb-print-only mb-printed">'+esc('Showing '+shown.length+' of '+plural(live.length,'draft')+' — filter: '+document.getElementById('filter').value.trim())+'</div>';
+  if(!drafts.length)h+='<div class="empty">No draft dishes yet.<br>Tap ＋ New dish to start one.</div>';
   else if(!shown.length)h='<div class="empty">'+(live.length?'No dishes match “'+esc(document.getElementById('filter').value.trim())+'”.':'Every draft is dropped.')+'</div>';
   for(var i=0;i<shown.length;i++)h+=dishRow(shown[i]);
   if(gone.length){
@@ -489,7 +516,7 @@ function rowTap(el){if(busy)return;openDish(el.getAttribute('data-id'));}
 /* ---- one write at a time ---- */
 var LOCK_IDS=['newName','newCancel','newSave','dName','dPlates','dPrice','dLow','dHigh','dNotes','dBack','dSave','newBtn',
   'addLine','pickFilter','pickChange','lnOwn','lnQty','lnUnit','lnNote','lnSkip','lnRemove','lnCancel','lnSave',
-  'lnGName','lnGPrice','lnGQty','lnGUnit','lnGuess','lnLinkReal','lnEst'];
+  'lnGName','lnGPrice','lnGQty','lnGUnit','lnGuess','lnLinkReal','lnEst','printMenu','printDishBtn'];
 function setBusy(on){
   busy=on;
   for(var i=0;i<LOCK_IDS.length;i++)document.getElementById(LOCK_IDS[i]).disabled=on;
@@ -570,8 +597,8 @@ function fillDish(d){
 }
 function snapDish(){var s=DISH_FIELDS.map(function(f){return document.getElementById(f).value;});s.push(dStatusPick);return s.join('\u0001');}
 function dishDirty(){return curId!=null&&dishSnap!=null&&snapDish()!==dishSnap;}
-function dishEdited(){}
-function syncStatus(){
+function dishEdited(){renderDishLines();renderPrintDish();}
+function syncStatus(){setTimeout(renderPrintDish,0);
   var b=document.querySelectorAll('#dStatus .filter-btn');
   for(var i=0;i<b.length;i++){var on=b[i].getAttribute('data-s')===dStatusPick;b[i].classList.toggle('active',on);b[i].setAttribute('aria-pressed',on?'true':'false');}
 }
@@ -579,12 +606,14 @@ function openDish(id){
   var d=findDraft(id);if(!d)return;
   curId=id;fillDish(d);renderDishLines();
   document.getElementById('dishModal').classList.add('show');
+  document.body.classList.add('mb-dish-open');
 }
 function closeDish(force){
   if(busy)return;
   if(!force&&dishDirty()&&!confirm('Leave without saving? Your changes to this dish will be lost.'))return;
   curId=null;dishSnap=null;
   document.getElementById('dishModal').classList.remove('show');
+  document.body.classList.remove('mb-dish-open');
 }
 var DROP_ASK='Drop this dish? It will be hidden, not deleted. You can bring it back from "Show dropped".';
 function pickStatus(s){
@@ -600,22 +629,38 @@ function pickStatus(s){
 function showErr(id,msg){var e=document.getElementById(id);e.textContent=msg;e.classList.toggle('show',!!msg);}
 function clearErrs(){['eName','ePlates','ePrice','eTarget'].forEach(function(e){showErr(e,'');});DISH_FIELDS.forEach(function(f){document.getElementById(f).classList.remove('bad');});}
 /* Every check runs before any write; each says in words what is wrong. null = not valid. */
+/* Slice 4: the four numbers as typed, checked by readDish()'s rules, showing
+   no error. readDish() calls this, so the checks live in one place. */
+function typedDish(){
+  var plates=parseNum(document.getElementById('dPlates').value);
+  var price=parseNum(document.getElementById('dPrice').value,/^\$/);
+  var low=parseNum(document.getElementById('dLow').value,/%$/);
+  var high=parseNum(document.getElementById('dHigh').value,/%$/);
+  return {plates:plates,price:price,low:low,high:high,
+    platesOk:!(plates==null||isNaN(plates)||plates<=0),
+    priceOk:!(price!=null&&(isNaN(price)||price<=0)),
+    targetOk:!(low==null||high==null||isNaN(low)||isNaN(high)||!(low>0&&low<=high&&high<100))};
+}
 function readDish(){
   clearErrs();
   var bad=false;
   function no(field,err,msg){bad=true;showErr(err,msg);[].concat(field).forEach(function(f){document.getElementById(f).classList.add('bad');});}
   var name=document.getElementById('dName').value.trim();
-  var plates=parseNum(document.getElementById('dPlates').value);
-  var price=parseNum(document.getElementById('dPrice').value,/^\$/);
-  var low=parseNum(document.getElementById('dLow').value,/%$/);
-  var high=parseNum(document.getElementById('dHigh').value,/%$/);
+  var v=typedDish();
   if(!name)no('dName','eName','Give the dish a name.');
-  if(plates==null||isNaN(plates)||plates<=0)no('dPlates','ePlates','Makes must be a number more than 0, like 1 or 12.');
-  if(price!=null&&(isNaN(price)||price<=0))no('dPrice','ePrice','Leave the price blank, or type a price more than $0, like 14.00.');
-  if(low==null||high==null||isNaN(low)||isNaN(high)||!(low>0&&low<=high&&high<100))
+  if(!v.platesOk)no('dPlates','ePlates','Makes must be a number more than 0, like 1 or 12.');
+  if(!v.priceOk)no('dPrice','ePrice','Leave the price blank, or type a price more than $0, like 14.00.');
+  if(!v.targetOk)
     no(['dLow','dHigh'],'eTarget','Target must be two numbers between 0 and 100, the lower one first, like 26 – 28.');
   if(bad)return null;
-  return {name:name,makes_plates:plates,menu_price:price,target_low:low,target_high:high,notes:document.getElementById('dNotes').value.trim()||null};
+  return {name:name,makes_plates:v.plates,menu_price:v.price,target_low:v.low,target_high:v.high,notes:document.getElementById('dNotes').value.trim()||null};
+}
+/* typed Makes / price / targets differ from the saved dish (14 and 14.00 agree;
+   a box that is not valid counts as different) */
+function typedUnsaved(v,d){
+  if(!d)return false;
+  function n(a,c){return (a==null)===(c==null)&&(a==null||(typeof a==='number'&&!isNaN(a)&&Math.abs(a-Number(c))<0.005));}
+  return !(v.platesOk&&v.priceOk&&v.targetOk&&n(v.plates,d.makes_plates)&&n(v.price,d.menu_price)&&n(v.low,d.target_low)&&n(v.high,d.target_high));
 }
 function sameAsSent(row,b){
   function n(a,c){return (a==null)===(c==null)&&(a==null||Math.abs(Number(a)-Number(c))<0.005);}
@@ -743,6 +788,66 @@ function dishTotal(draft,ls){
   out.atLeast=out.notCosted.length>0;
   return out;
 }
+
+/* ---- Slice 4: the numbers. Pure functions, page-only (never recipe-math.js). ----
+   The ONLY rounding of a food cost %. Every verdict is fed this shown number. */
+function shownPct(plate,price){return Math.round(plate/price*1000)/10;}
+function pctText(shown){return shown.toFixed(1)+'%';}
+function verdictOf(shown,low,high){return shown>high?'over':shown<low?'under':'in range';}
+function targetText(low,high){return low===high?numText(low)+'%':numText(low)+'–'+numText(high)+'%';}
+/* lowest multiple of step (cents, above 0) whose shown % is <= high */
+function priceLo(plate,high,step){
+  var k=Math.max(1,Math.floor(plate*10000/high/step)-3);
+  while(k>1&&shownPct(plate,(k-1)*step/100)<=high)k--;
+  while(shownPct(plate,k*step/100)>high)k++;
+  return k*step;
+}
+/* highest multiple of step whose shown % is >= low; 0 if none */
+function priceHi(plate,low,step){
+  var k=Math.floor(plate*10000/low/step)+3;
+  while(k>0&&shownPct(plate,k*step/100)<low)k--;
+  while(shownPct(plate,(k+1)*step/100)>=low)k++;
+  return k*step;
+}
+/* The suggested range: exactly the prices that read "in range". In cents.
+   {lo,hi,cents:false} on the half dollar; {lo,hi,cents:true} if no half dollar
+   lands; {none:true} if no cent price lands either. */
+function suggestRange(plate,low,high){
+  var lo=priceLo(plate,high,50),hi=priceHi(plate,low,50);
+  if(lo<=hi)return {lo:lo,hi:hi,cents:false};
+  lo=priceLo(plate,high,1);hi=priceHi(plate,low,1);
+  if(lo<=hi)return {lo:lo,hi:hi,cents:true};
+  return {none:true};
+}
+function centsText(c){return money(c/100);}
+function suggestText(plate,low,high){
+  var r=suggestRange(plate,low,high);
+  if(r.none)return 'no price lands in '+targetText(low,high);
+  var s=r.lo===r.hi?centsText(r.lo):centsText(r.lo)+'–'+centsText(r.hi);
+  return r.cents?s+' · no half-dollar price lands in '+targetText(low,high):s;
+}
+/* An unfinished dish: one floor, the lowest half dollar not "over". */
+function floorText(plate,high){return 'at least '+centsText(priceLo(plate,high,50));}
+/* Everything the numbers say, for a total t and typed/saved values v
+   {plates,price,low,high}, each a number, null (blank) or NaN (not valid).
+   The dish screen and the list both read this, so they never differ. */
+function judge(t,price,low,high){
+  var out={nothing:!t.lines||!t.costed,atLeast:t.atLeast,plate:t.perPlate};
+  if(out.nothing)return out;
+  var tgtOk=typeof low==='number'&&typeof high==='number'&&!isNaN(low)&&!isNaN(high)&&low>0&&low<=high&&high<100;
+  out.tgtOk=tgtOk;
+  if(price==null)out.pct=null;
+  else if(isNaN(price)||!(price>0))out.pct=NaN;
+  else{
+    out.shown=shownPct(t.perPlate,price);out.pct=out.shown;
+    if(tgtOk){
+      var v=verdictOf(out.shown,low,high);
+      out.verdict=t.atLeast?(v==='over'?'over':null):v;
+    }
+  }
+  if(tgtOk)out.suggest=t.atLeast?floorText(t.perPlate,high):suggestText(t.perPlate,low,high);
+  return out;
+}
 function linesOf(id){
   return lines.filter(function(l){return l.draft_id===id&&l.active!==false;}).sort(function(a,b){
     return (Number(a.position)-Number(b.position))||String(a.created_at||'').localeCompare(String(b.created_at||''));});
@@ -798,14 +903,58 @@ function softHtml(soft){
   var names=[];if(g.length)names.push((g.length===1?'guess: ':'guesses: ')+g.join(', '));if(e.length)names.push((e.length===1?'estimate: ':'estimates: ')+e.join(', '));
   return '<div class="mb-total-row">includes '+esc(parts.join(', '))+'</div><div class="mb-total-row mb-line-s">'+esc(names.join(' · '))+'</div>';
 }
-function totalHtml(t){
-  if(!t.lines)return 'No lines yet.';
-  var h='<div class="mb-total-head">'+(t.atLeast?'At least ':'')+esc(fmtMoney(t.perPlate))+' a plate'+
+function verdictHtml(w){return '<b class="mb-verdict">'+esc(w)+'</b>';}
+function notCostedText(t){return plural(t.notCosted.length,'line')+' not costed';}
+/* The dish screen's total (ruling 7). v = typedDish(); unsaved = ruling 6. */
+function totalHtml(t,v,unsaved){
+  var tail=unsaved?'<div class="mb-total-row mb-unsaved">Not saved yet — tap Save to keep these numbers.</div>':'';
+  if(!t.lines)return 'No lines yet.'+tail;
+  var h;
+  if(!v.platesOk)h='<div class="mb-total-head">Type how many plates it makes to see the cost a plate.</div>';
+  else if(!t.costed)h='<div class="mb-total-head">Nothing costed yet</div>';
+  else{
+    h='<div class="mb-total-head">'+(t.atLeast?'At least ':'')+esc(fmtMoney(t.perPlate))+' a plate'+
     (t.plates!==1?' <span style="font-weight:500;color:var(--grey)">('+esc(fmtMoney(t.batch))+' for the batch of '+esc(fmtAmount(t.plates))+')</span>':'')+'</div>';
+    var j=judge(t,v.priceOk?v.price:NaN,v.targetOk?v.low:NaN,v.targetOk?v.high:NaN),p;
+    if(j.pct===null)p='no menu price yet';
+    else if(j.pct!==j.pct)p='fix the menu price to see the food cost %';
+    else{
+      p='Menu price '+esc(money(v.price))+' → '+(t.atLeast?'at least ':'')+esc(pctText(j.shown));
+      if(j.verdict)p+=' · '+verdictHtml(j.verdict)+' (target '+esc(targetText(v.low,v.high))+')';
+      else if(t.atLeast&&v.targetOk)p+=' · not judged yet ('+esc(notCostedText(t))+')';
+    }
+    h+='<div class="mb-total-row mb-pct">'+p+'</div>';
+    h+='<div class="mb-total-row mb-suggest">'+(j.suggest?(/^no price/.test(j.suggest)?'':'Suggested ')+esc(j.suggest):'fix the target to see the suggested price')+'</div>';
+  }
   t.notCosted.forEach(function(s){h+='<div class="mb-total-row">'+esc(lineName(s.line))+' · '+whyHtml(s)+'</div>';});
   h+=softHtml(t.soft);
   if(t.skipped)h+='<div class="mb-total-row">'+t.skipped+' skipped on purpose</div>';
-  return h;
+  return h+tail;
+}
+/* The menu view's numbers (ruling 8): saved values only, the same judge(). */
+function dishNumbersHtml(d){
+  var P=d.menu_price!=null?money(d.menu_price):'no menu price yet';
+  if(linesError)return {line2:esc(P+' · cost could not load')};
+  if(!linesLoaded)return {line2:esc(P+' · working out the cost…')};
+  var t=dishTotal(d,linesOf(d.id));
+  if(!t.lines)return {line2:esc(P+' · no lines yet')};
+  if(!t.costed)return {line2:esc(P+' · nothing costed yet')};
+  var j=judge(t,d.menu_price!=null?Number(d.menu_price):null,Number(d.target_low),Number(d.target_high));
+  var al=t.atLeast?'at least ':'';
+  var l2=esc(al+fmtMoney(t.perPlate)+' plate · ');
+  if(d.menu_price==null)l2+=esc('no menu price yet');
+  else{
+    l2+=esc(P+' · '+al+pctText(j.shown));
+    if(j.verdict)l2+=' · '+verdictHtml(j.verdict);
+    else if(t.atLeast)l2+=' · not judged yet';
+  }
+  var l3=[];
+  if(d.menu_price==null&&j.suggest)l3.push((/^no price/.test(j.suggest)?'':'suggested ')+j.suggest);
+  if(t.atLeast)l3.push(notCostedText(t));
+  var g=t.soft.guesses.length,e=t.soft.estimates.length,inc=[];
+  if(g)inc.push(g+(g===1?' guess':' guesses'));if(e)inc.push(plural(e,'estimate'));
+  if(inc.length)l3.push('includes '+inc.join(', '));
+  return {line2:l2,line3:l3.join(' · ')};
 }
 function renderDishLines(){
   if(curId==null)return;
@@ -816,7 +965,34 @@ function renderDishLines(){
   add.disabled=busy;
   var ls=linesOf(curId);
   box.innerHTML=ls.map(lineRow).join('');
-  tot.innerHTML=totalHtml(dishTotal(findDraft(curId),ls));
+  var v=typedDish();
+  tot.innerHTML=totalHtml(dishTotal({makes_plates:v.platesOk?v.plates:1},ls),v,typedUnsaved(v,findDraft(curId)));
+  renderPrintDish();
+}
+/* Slice 4: print. Let go of the focused box, then print, as Inventory does.
+   What prints follows what is open (body.mb-dish-open), so Command-P agrees. */
+function printPage(){var a=document.activeElement;if(a&&a.blur)a.blur();setTimeout(function(){window.print();},50);}
+function printedText(){
+  var d=new Date(),M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return 'Printed '+M[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' · costs at that day\'s prices';
+}
+/* the dish as typed, rebuilt whenever the dish screen redraws; links and
+   taps are stripped so the copy is words only */
+function renderPrintDish(){
+  var pd=document.getElementById('printDish');
+  if(curId==null){pd.innerHTML='';return;}
+  function g(id){return document.getElementById(id).value.trim();}
+  var v=typedDish(),meta=[STATUS_WORD[dStatusPick]||dStatusPick];
+  meta.push(v.platesOk?'makes '+fmtAmount(v.plates)+' plate'+(Number(v.plates)===1?'':'s'):'makes '+(g('dPlates')||'?'));
+  meta.push(v.price==null?'no menu price yet':v.priceOk?'menu price '+money(v.price):'menu price '+g('dPrice'));
+  meta.push('target '+(v.targetOk?targetText(v.low,v.high):g('dLow')+'–'+g('dHigh')+'%'));
+  function strip(h){return h.replace(/ (onclick|role|tabindex|data-id|href)="[^"]*"/g,'').replace(/<button[^>]*>.*?<\/button>/g,'');}
+  var notes=g('dNotes');
+  pd.innerHTML='<h2>'+esc(g('dName')||'(no name)')+'</h2><div class="mb-pmeta">'+esc(meta.join(' · '))+'</div>'+
+    '<div class="mb-lines">'+strip(document.getElementById('dLines').innerHTML)+'</div>'+
+    '<div class="mb-total">'+strip(document.getElementById('dTotal').innerHTML)+'</div>'+
+    (notes?'<div class="mb-pnotes"><b>Notes</b><br>'+esc(notes)+'</div>':'')+
+    '<div class="mb-printed" style="margin-top:12px">'+esc(printedText())+'</div>';
 }
 function lineTap(el){if(busy)return;openLine(el.getAttribute('data-id'));}
 
@@ -1164,7 +1340,7 @@ function lineMatches(row,b){
 function landLine(row){
   for(var i=0;i<lines.length;i++)if(lines[i].id===row.id){lines.splice(i,1);break;}
   if(row.active!==false)lines.push(row);
-  renderDishLines();
+  renderDishLines();render();
 }
 function nextPosition(draftId){
   var m=0;linesOf(draftId).forEach(function(l){if(Number(l.position)>m)m=Number(l.position);});
