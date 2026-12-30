@@ -171,6 +171,11 @@
      the window (never a browser confirm). A border and weight, never hue. */
   .cv-ask{margin-top:16px;padding:12px;border:2px solid var(--ink);border-radius:8px;font-weight:600;color:var(--ink)}
   .cv-ask-btns{display:flex;gap:10px;margin-top:12px}
+  /* Slice 7 — used by tempest_costing.html and tempest_recipe_costing.html: the
+     Ingredients | Recipes bar (.cost-tabs on kitchen.css's .mode-toggle / .mode-btn).
+     Identical on both pages. 44px tap target; no colour of its own. */
+  .cost-tabs{margin:10px 0 2px}
+  .cost-tabs .mode-btn{min-height:44px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 </style>
 </head>
 <body>
@@ -193,6 +198,7 @@
     <h1>Recipe <span>Costing</span></h1>
     <div class="lock-tag">🔒 Manager</div>
   </div>
+  <nav class="mode-toggle cost-tabs" aria-label="Recipe Costing"><a class="mode-btn" href="tempest_costing.html">Ingredients</a><span class="mode-btn active" aria-current="page">Recipes</span></nav>
   <div class="subrow">
     <div class="count-tag" id="countTag">—</div>
   </div>
@@ -412,6 +418,7 @@ function init(){
     allRecipes={};r.forEach(function(x){allRecipes[Number(x.id)]=x;});
     recipes=r.filter(function(x){return x.status!=='archived';});
     renderList();
+    if(openId!=null)openRecipe(openId,true);   // Slice 7: a re-read keeps the open recipe (or drops to the list if it's gone)
   });
   loadCosting(gen);
 }
@@ -675,7 +682,7 @@ function convBtn(s,label){
 }
 function openRecipe(id,keepScroll){
   var rec=recipeById(id);
-  if(!rec)return;
+  if(!rec){if(openId!=null&&Number(openId)===Number(id))closeRecipe();return;}   // Slice 7: gone on a re-read -> the list
   openId=Number(rec.id);
   var r=costOf(rec),lines=r.lines,n=0;
   var html='<button class="rc-back" onclick="closeRecipe()">← Recipes</button>'
@@ -733,6 +740,12 @@ function usesRecipe(b,a){
   return false;
 }
 function recipePickable(id){var r=recipeById(id);return !!r&&!!lk&&!usesRecipe(id,lk.rec.id);}
+/* Slice 7 ruling 5: Safari restoring this page from memory (a swipe back after
+   pricing an item) re-reads everything, as Try again does. Never on a normal
+   load (boot reads), never while locked. GETs only. */
+window.addEventListener('pageshow',function(e){
+  if(e.persisted&&document.getElementById('gate').classList.contains('hide'))init();
+});
 function closeRecipe(){
   openId=null;
   document.getElementById('recipeBody').style.display='none';

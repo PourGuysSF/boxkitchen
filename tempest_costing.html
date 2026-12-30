@@ -117,6 +117,11 @@
   /* the reference a row was filed under, beside its source */
   .hist-row .hinv{margin-left:6px;font-family:var(--font-cond);font-size:11px;font-weight:600;
                   letter-spacing:.06em;color:var(--ink)}
+  /* Slice 7 — used by tempest_costing.html and tempest_recipe_costing.html: the
+     Ingredients | Recipes bar (.cost-tabs on kitchen.css's .mode-toggle / .mode-btn).
+     Identical on both pages. 44px tap target; no colour of its own. */
+  .cost-tabs{margin:10px 0 2px}
+  .cost-tabs .mode-btn{min-height:44px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 </style>
 </head>
 <body>
@@ -135,10 +140,11 @@
 
 <div class="header">
   <div class="header-row">
-    <a class="home-link" href="index.html">← Home</a>
+    <a class="home-link" id="homeLink" href="index.html" onclick="return toHome(event)">← Home</a>
     <h1>Ingredient <span>Costs</span></h1>
     <div class="lock-tag">🔒 Manager</div>
   </div>
+  <nav class="mode-toggle cost-tabs" aria-label="Recipe Costing"><span class="mode-btn active" aria-current="page">Ingredients</span><a class="mode-btn" id="tabRecipes" href="tempest_recipe_costing.html" onclick="return toRecipes(event)">Recipes</a></nav>
   <div class="toolbar">
     <input class="search" id="search" type="text" placeholder="Search items…" autocomplete="off" oninput="render()">
     <button class="new-btn" onclick="openAdd()">＋ Add</button>
@@ -269,6 +275,15 @@
     <div class="msub" id="histName"></div>
     <div id="histBody"></div>
     <div class="modal-btns"><button class="modal-btn cancel" onclick="closeHist()">Done</button></div>
+  </div>
+</div>
+
+<!-- Slice 7 ruling 4: leaving for Recipes mid-invoice asks first. Writes nothing. -->
+<div class="modal-bg" id="leaveModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="leaveTitle">
+    <h3 id="leaveTitle">Go to Recipes?</h3>
+    <div class="msub" id="leaveBody"></div>
+    <div class="modal-btns"><button class="modal-btn cancel" id="leaveStay" onclick="stayHere()">Stay</button><button class="modal-btn save" id="leaveGo" onclick="leaveForRecipes()">Go to Recipes</button></div>
   </div>
 </div>
 
@@ -1468,6 +1483,47 @@ document.getElementById('editModal').addEventListener('click',function(e){
   closeEdit();
 });
 document.getElementById('histModal').addEventListener('click',function(e){if(e.target===this)closeHist();});
+/* ---- Slice 7 ruling 4: the Recipes tab. In invoice mode it asks first (in the
+   page, never confirm()); Stay changes nothing; Go closes the ask, then leaves. */
+var RECIPES_URL='tempest_recipe_costing.html';
+function goTo(url){location.href=url;}
+/* Slice 7 ruling 9: while a price save (savingKey, which Retire also holds) or a
+   price-history row (histOut) is still out, both exits hold and say so. The
+   hold writes nothing and locks nothing. */
+function stillSaving(){return Object.keys(savingKey).length>0||Object.keys(histOut).length>0;}
+var leaveFrom='tabRecipes';
+function askMode(hold){
+  document.getElementById('leaveTitle').textContent=hold?'Still saving':'Go to Recipes?';
+  document.getElementById('leaveStay').textContent=hold?'OK':'Stay';
+  document.getElementById('leaveGo').style.display=hold?'none':'';
+}
+function showHold(from,again){
+  leaveFrom=from;askMode(true);
+  document.getElementById('leaveBody').textContent='A price is still saving. Leaving now can lose its price history. Wait until it says saved, then tap '+again+' again.';
+  document.getElementById('leaveModal').classList.add('show');
+  document.getElementById('leaveStay').focus();
+}
+function toHome(e){
+  if(!stillSaving())return true;               // goes exactly as before, no invoice ask
+  if(e)e.preventDefault();
+  showHold('homeLink','← Home');
+  return false;
+}
+function toRecipes(e){
+  if(stillSaving()){if(e)e.preventDefault();showHold('tabRecipes','Recipes');return false;}
+  if(invMode!=='invoice')return true;          // Setting up: the link just goes
+  if(e)e.preventDefault();
+  leaveFrom='tabRecipes';askMode(false);
+  var d=shortDate(invDate||today());
+  document.getElementById('leaveBody').textContent=(invRef?"You're working invoice "+invRef+' ('+d+').':"You're working an invoice with no number yet ("+d+').')
+    +' Going to Recipes clears it here; set it again when you come back.';
+  document.getElementById('leaveModal').classList.add('show');
+  document.getElementById('leaveStay').focus();
+  return false;
+}
+function stayHere(){document.getElementById('leaveModal').classList.remove('show');document.getElementById(leaveFrom).focus();}
+function leaveForRecipes(){if(stillSaving()){showHold('tabRecipes','Recipes');return;}document.getElementById('leaveModal').classList.remove('show');goTo(RECIPES_URL);}
+document.getElementById('leaveModal').addEventListener('click',function(e){if(e.target===this)stayHere();});
 
 boot();
 </script>

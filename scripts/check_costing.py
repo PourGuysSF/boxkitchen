@@ -92,7 +92,26 @@ SCENARIOS = ("ok", "slow", "fail", "empty", "ledgerslow", "ledgerfail",
              # the reviews of PR #157 (slice 6)
              "r6_count", "r6_run",
              # B4.3 Recipe Costing, slice 1 - the price list notices a rename
-             "renamed")
+             "renamed",
+             # B4.3 Recipe Costing, slice 7 - the Ingredients | Recipes tabs, and the ask
+             "tabs", "leave", "hold")
+
+# B4.3 slice 7: deliberate breaks of the tabs and the ask, each of which must
+# be caught by the scenarios named
+BREAKS = [
+    ("the ask skipped in invoice mode", "  if(invMode!=='invoice')return true;", "  return true;", ("leave",)),
+    ("the ask shown in Setting up", "  if(invMode!=='invoice')return true;          // Setting up: the link just goes\n", "", ("leave",)),
+    ("Go to Recipes leaving with the ask still open",
+     "document.getElementById('leaveModal').classList.remove('show');goTo(RECIPES_URL);}",
+     "goTo(RECIPES_URL);document.getElementById('leaveModal').classList.remove('show');}", ("leave",)),
+    ("Stay changing the invoice", "function stayHere(){", "function stayHere(){invMode='manual';", ("leave",)),
+    # ruling 9: the hold
+    ("the hold removed from the tab", "  if(stillSaving()){if(e)e.preventDefault();showHold('tabRecipes','Recipes');return false;}\n", "", ("hold",)),
+    ("the hold removed from ← Home", "  if(!stillSaving())return true;", "  return true;", ("hold",)),
+    ("the hold ignoring histOut", "return Object.keys(savingKey).length>0||Object.keys(histOut).length>0;", "return Object.keys(savingKey).length>0;", ("hold",)),
+    ("the hold still on after everything has settled", "function stillSaving(){return ", "function stillSaving(){return true||", ("hold",)),
+    ("a tab under 44px", ".cost-tabs .mode-btn{min-height:44px;", ".cost-tabs .mode-btn{min-height:30px;", ("tabs",)),
+]
 
 # ---------------------------------------------------------------- fixtures --
 # Two "Slab bacon" rows on purpose: the whole of slice 1 is that the id we
@@ -401,6 +420,161 @@ RUNNER = r"""
      page's own variable and never printed anywhere. */
   step(function(){ $('gateInput').value=MANAGER_PIN; $('gateInput')
       .dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); });
+
+  /* ---- B4.3 slice 7: the tabs and the ask ---- */
+  /* the selectors kitchen.css's @media print block sets display:none, read
+     from the file by the guard (a file:// page cannot read cssRules) */
+  var PRINT_HIDE=__PRINT_HIDE__;
+  function printHidden(el){for(var e=el;e&&e.matches;e=e.parentElement)if(PRINT_HIDE.some(function(q){try{return e.matches(q);}catch(x){return false;}}))return true;return false;}
+  var NAV=[];
+  document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a');
+    if(a){NAV.push({href:a.getAttribute('href'),let:!e.defaultPrevented});e.preventDefault();}});
+  var WENT=[];
+  function onlyGets(label){ok(label+': no request but a GET', H.reqs.every(function(r){return r.m==='GET';}), JSON.stringify(H.reqs.filter(function(r){return r.m!=='GET';}).map(function(r){return r.m+' '+r.u;})));
+    ok(label+': window.confirm never called', H.confirms===0, 'confirms='+H.confirms);}
+  if(H.scen==='tabs'){
+    step(function(){});
+    step(function(){
+      var nav=document.querySelector('nav.cost-tabs'),items=nav?nav.children:[];
+      ok('tabs: the bar is a nav.mode-toggle.cost-tabs labelled Recipe Costing', !!nav&&nav.classList.contains('mode-toggle')&&nav.getAttribute('aria-label')==='Recipe Costing');
+      ok('tabs: Ingredients then Recipes', items.length===2&&items[0].textContent==='Ingredients'&&items[1].textContent==='Recipes');
+      ok('tabs: Ingredients is current, filled, and not a link', items[0].tagName==='SPAN'&&items[0].classList.contains('active')&&items[0].getAttribute('aria-current')==='page');
+      ok('tabs: Recipes links to the Recipes page', items[1].tagName==='A'&&items[1].getAttribute('href')==='tempest_recipe_costing.html');
+      ok('tabs: both at least 44px tall', items.length===2&&items[0].getBoundingClientRect().height>=44&&items[1].getBoundingClientRect().height>=44, items.length?items[0].getBoundingClientRect().height+'/'+items[1].getBoundingClientRect().height:'');
+      ok('tabs: the bar is visible on screen', visible(nav));
+      ok('tabs: the bar is hidden in print', !!nav&&printHidden(nav));
+      ok('tabs: the bar sits right under the header row', !!nav&&nav.previousElementSibling&&nav.previousElementSibling.classList.contains('header-row'));
+      ok('PIN once: the gate writes the flag the Recipes page reads', sessionStorage.getItem('boxkitchen_mgr')==='1');
+      boot();
+      ok('PIN once: with the flag (as the Recipes page writes it) this page opens without the gate', $('gate').classList.contains('hide'));
+      sessionStorage.removeItem('boxkitchen_mgr');boot();
+      ok('PIN once: a locked page still shows its gate', !$('gate').classList.contains('hide'));
+      sessionStorage.setItem('boxkitchen_mgr','1');$('gate').classList.add('hide');
+      onlyGets('tabs');
+    });
+  }
+  if(H.scen==='leave'){
+    var snap=function(){return JSON.stringify([invMode,invRef,invDate,invFolded,runCounts]);},before;
+    var askShown=function(){return $('leaveModal').classList.contains('show');};
+    step(function(){});
+    step(function(){
+      goTo=function(u){WENT.push({u:u,askOpen:askShown()});};
+      ok('leave: starts in Setting up', invMode==='manual');
+      $('tabRecipes').click();
+      ok('leave: in Setting up the tab just goes, no ask', NAV.length===1&&NAV[0].let&&NAV[0].href==='tempest_recipe_costing.html'&&!askShown(), JSON.stringify(NAV));
+      // Stephen's phone-check taps: open an item, Working an invoice, type TEST, Cancel
+      openEdit(502);
+    });
+    step(function(){ $('invInvoiceBtn').click(); set('invRef','TEST'); });
+    step(function(){ closeEdit(); });
+    step(function(){
+      ok('leave: (an invoice is set)', invMode==='invoice'&&invRef==='TEST', invMode+' '+invRef);
+      before=snap();
+      $('tabRecipes').click();
+      ok('leave: in invoice mode the tab does not go', NAV.length===2&&!NAV[1].let&&WENT.length===0, JSON.stringify(NAV));
+      ok('leave: the ask shows', askShown()&&visible($('leaveModal')));
+      var m=$('leaveModal').querySelector('.modal');
+      ok('leave: a dialog, modal, labelled by its title', m.getAttribute('role')==='dialog'&&m.getAttribute('aria-modal')==='true'&&$(m.getAttribute('aria-labelledby')).textContent==='Go to Recipes?');
+      var want="You're working invoice TEST ("+shortDate(invDate)+"). Going to Recipes clears it here; set it again when you come back.";
+      ok('leave: the words, with the number and date', $('leaveBody').textContent===want, $('leaveBody').textContent);
+      var bs=$('leaveModal').querySelectorAll('.modal-btns button');
+      ok('leave: Stay first (cancel), Go to Recipes second (save, not danger)', bs.length===2&&bs[0].id==='leaveStay'&&bs[0].classList.contains('cancel')&&bs[1].textContent==='Go to Recipes'&&bs[1].classList.contains('save')&&!bs[1].classList.contains('danger'));
+      ok('leave: Stay takes focus', document.activeElement===$('leaveStay'));
+      ok('leave: the ask is hidden in print', printHidden($('leaveModal')));
+      $('leaveStay').click();
+      ok('leave: Stay closes the ask', !askShown());
+      ok('leave: Stay changes nothing (mode, number, date, fold, run count)', snap()===before, snap()+' vs '+before);
+      ok('leave: focus back on the Recipes tab', document.activeElement===$('tabRecipes'));
+      $('tabRecipes').click();
+      $('leaveModal').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+      ok('leave: a backdrop tap is Stay', !askShown()&&snap()===before&&WENT.length===0&&document.activeElement===$('tabRecipes'));
+      $('tabRecipes').click();
+      $('leaveGo').click();
+      ok('leave: Go to Recipes goes to the Recipes page', WENT.length===1&&WENT[0].u==='tempest_recipe_costing.html', JSON.stringify(WENT));
+      ok('leave: the ask is closed BEFORE it leaves', WENT.length===1&&WENT[0].askOpen===false);
+      // no number yet
+      openEdit(502);
+    });
+    step(function(){ set('invRef',''); });
+    step(function(){
+      closeEdit();
+      $('tabRecipes').click();
+      ok('leave: the no-number words', $('leaveBody').textContent==="You're working an invoice with no number yet ("+shortDate(invDate)+"). Going to Recipes clears it here; set it again when you come back.", $('leaveBody').textContent);
+      $('leaveStay').click();
+      var nh=NAV.length;$('homeLink').click();
+      ok('leave: ← Home never asks (invoice set, nothing saving): it just goes', NAV.length===nh+1&&NAV[nh].let&&!$('leaveModal').classList.contains('show'));
+      onlyGets('leave');
+    });
+  }
+
+  if(H.scen==='hold'){
+    var hsnap=function(){return JSON.stringify([invMode,invRef,invDate,invFolded,runCounts]);},hb,hn;
+    var hShown=function(){return $('leaveModal').classList.contains('show');};
+    var HOLD='A price is still saving. Leaving now can lose its price history. Wait until it says saved, then tap ';
+    var settle=function(){step(function(){});step(function(){});step(function(){});step(function(){});};
+    step(function(){});
+    step(function(){ goTo=function(u){WENT.push({u:u});}; openEdit(502); });
+    step(function(){ set('fPrice','21'); H.nextWrite.push('hang'); H.nextHistWrite.push('hang'); $('saveBtn').click(); });
+    settle();
+    step(function(){
+      closeEdit();
+      ok('hold: (a price save is still out after Cancel)', Object.keys(savingKey).length>0, JSON.stringify(savingKey));
+      hb=hsnap(); hn=H.reqs.length; var nav0=NAV.length;
+      $('tabRecipes').click();
+      ok('hold: Recipes does not leave', WENT.length===0&&NAV.length===nav0+1&&!NAV[nav0].let);
+      ok('hold: Recipes shows the hold', hShown()&&$('leaveTitle').textContent==='Still saving'&&$('leaveBody').textContent===HOLD+'Recipes again.', $('leaveBody').textContent);
+      ok('hold: only OK, no Go to Recipes', $('leaveStay').textContent==='OK'&&!visible($('leaveGo')));
+      ok('hold: OK takes focus', document.activeElement===$('leaveStay'));
+      $('leaveStay').click();
+      ok('hold: OK closes it and changes nothing', !hShown()&&hsnap()===hb);
+      ok('hold: focus back on the Recipes tab', document.activeElement===$('tabRecipes'));
+      $('homeLink').click();
+      ok('hold: ← Home does not leave', NAV.length===nav0+2&&!NAV[nav0+1].let);
+      ok('hold: ← Home shows the hold, ending then tap ← Home again', hShown()&&$('leaveBody').textContent===HOLD+'← Home again.', $('leaveBody').textContent);
+      $('leaveStay').click();
+      ok('hold: OK from ← Home changes nothing, focus back on ← Home', !hShown()&&hsnap()===hb&&document.activeElement===$('homeLink'));
+      ok('hold: the hold sends no request', H.reqs.length===hn, (H.reqs.length-hn)+' new');
+      H.timeoutAll();
+    });
+    settle();
+    step(function(){
+      ok('hold: (the price has answered, its history row is still out)', Object.keys(savingKey).length===0&&Object.keys(histOut).length>0, JSON.stringify([savingKey,histOut]));
+      var nav0=NAV.length;$('tabRecipes').click();
+      ok('hold: a history row still out still holds', hShown()&&$('leaveTitle').textContent==='Still saving'&&!NAV[nav0].let&&WENT.length===0);
+      $('leaveStay').click();
+      H.timeoutAll();
+    });
+    settle();
+    step(function(){
+      ok('hold: (everything has settled)', Object.keys(savingKey).length===0&&Object.keys(histOut).length===0, JSON.stringify([savingKey,histOut]));
+      var nav0=NAV.length;$('tabRecipes').click();
+      ok('hold: settled, Setting up - Recipes just goes', NAV.length===nav0+1&&NAV[nav0].let&&!hShown());
+      $('homeLink').click();
+      ok('hold: settled - ← Home goes, no ask', NAV.length===nav0+2&&NAV[nav0+1].let&&!hShown());
+      openEdit(502);
+    });
+    step(function(){ $('invInvoiceBtn').click(); set('invRef','INV1'); });
+    step(function(){ set('fPrice','22'); H.nextWrite.push('hang'); $('saveBtn').click(); });
+    settle();
+    step(function(){
+      closeEdit();
+      $('tabRecipes').click();
+      ok('hold: invoice mode with a save out - the hold comes first, not the invoice ask', hShown()&&$('leaveTitle').textContent==='Still saving'&&!visible($('leaveGo')));
+      $('leaveStay').click();
+      H.timeoutAll();
+    });
+    settle();
+    step(function(){
+      ok('hold: (settled again)', !stillSaving(), JSON.stringify([savingKey,histOut]));
+      $('tabRecipes').click();
+      ok('hold: settled in invoice mode - ruling 4\'s ask, with Go to Recipes', hShown()&&$('leaveTitle').textContent==='Go to Recipes?'&&$('leaveStay').textContent==='Stay'&&visible($('leaveGo')));
+      $('leaveStay').click();
+      var nav0=NAV.length;$('homeLink').click();
+      ok('hold: settled in invoice mode - ← Home goes with no invoice ask', NAV[nav0].let&&!hShown());
+      ok('hold: window.confirm never called', H.confirms===0, 'confirms='+H.confirms);
+      ok('hold: no write but the two price saves and their history rows', H.reqs.filter(function(r){return r.m!=='GET';}).every(function(r){return /ingredient_costs|ingredient_price_history/.test(r.u);}));
+    });
+  }
 
   if(H.scen==='slow'){
     /* slice 1: the picker is opened while the order-guide GET is still in flight. */
@@ -3357,8 +3531,22 @@ RUNNER = r"""
 """
 
 
-def build_page():
+def print_hide():
+    """Selectors kitchen.css's @media print block hides (display:none)."""
+    css = open(os.path.join(ROOT, "assets", "kitchen.css"), encoding="utf-8").read()
+    block = css[css.index("@media print"):]
+    out = []
+    for sel in re.findall(r"([^{}]+)\{display:none\s*!important\}", block):
+        out += [x.strip() for x in re.sub(r"/\*.*?\*/", "", sel, flags=re.S).split(",") if x.strip()]
+    return out
+
+
+def build_page(brk=None):
     src = open(os.path.join(ROOT, PAGE), encoding="utf-8").read()
+    if brk:
+        if brk[0] not in src:
+            sys.exit("check_costing: break target not found: " + brk[0])
+        src = src.replace(brk[0], brk[1])
 
     # 1. neutralise the site-password gate - it redirects to index.html before
     #    a single assertion could run.
@@ -3382,7 +3570,7 @@ def build_page():
 
     # 4. assertions go last, so they see the page exactly as it ships.
     src = src.replace("</body>",
-                      RUNNER.replace("__ORDER_ITEM_COUNT__", str(len(ORDER_ITEMS)))
+                      RUNNER.replace("__ORDER_ITEM_COUNT__", str(len(ORDER_ITEMS))).replace("__PRINT_HIDE__", json.dumps(print_hide()))
                       + "</body>", 1)
     return src
 
@@ -3438,6 +3626,23 @@ def main():
         sys.exit("check_costing: no Chrome found. Set CHROME=/path/to/chrome.")
     page = build_page()
     fails, total = [], 0
+    caught = 0
+    if not os.environ.get('ONLY'):
+        for name, old, new, scens in BREAKS:
+            with tempfile.TemporaryDirectory() as td:
+                path = os.path.join(td, "costing_under_test.html")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(build_page((old, new)))
+                shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(td, "assets"))
+                bad = False
+                for scen in scens:
+                    res, err = run_scenario(chrome, path, scen)
+                    if res is None or res["fails"]:
+                        bad = True
+                if bad:
+                    caught += 1
+                else:
+                    fails.append("break not caught: " + name)
     with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, "costing_under_test.html")
         with open(path, "w", encoding="utf-8") as f:
@@ -3460,7 +3665,7 @@ def main():
             print("  " + x)
         print("\nsee docs/costing-bulk-entry.md, slice 1")
         return 1
-    print("costing guard: clean (%d assertions, %d scenarios, %s)" % (total, len(SCENARIOS), PAGE))
+    print("costing guard: clean (%d assertions, %d scenarios, %d breaks caught, %s)" % (total, len(SCENARIOS), caught, PAGE))
     return 0
 
 

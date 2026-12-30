@@ -1,7 +1,7 @@
 # Recipe Costing — what a batch costs (B4.3)
 
 Status: **plan v1, approved by Stephen 2026-11-02. Slice 0 is closed (tables live, 0 rows); Slice 1
-is shipped (PR #171, 2026-11-05). Slice 2 is shipped (PR #181, 2026-11-08). Slice 3 is shipped (PR #187, 2026-11-16; Stephen's phone check passed 2026-11-19). Slice 4 is shipped (PR #200, 2026-11-23; Stephen's phone check passed 2026-11-23). **Slice 5 was split into 5a / 5b by Stephen, 2026-11-23**; 5a is shipped (PR #202, 2026-11-23; Stephen's phone check passed 2026-11-24, Makes 18 qt saved on Bacon Shallot Gastrique). 5b is shipped (PR #203, `b0e6e9a`, 2026-12-08; Stephen's phone check passed the same day). Slice 6 is built (2026-12-29, branch `recipe-costing-slice6`, awaiting PR and phone check).** It is built in a separate window: this plan is owned by the planning window, the build window
+is shipped (PR #171, 2026-11-05). Slice 2 is shipped (PR #181, 2026-11-08). Slice 3 is shipped (PR #187, 2026-11-16; Stephen's phone check passed 2026-11-19). Slice 4 is shipped (PR #200, 2026-11-23; Stephen's phone check passed 2026-11-23). **Slice 5 was split into 5a / 5b by Stephen, 2026-11-23**; 5a is shipped (PR #202, 2026-11-23; Stephen's phone check passed 2026-11-24, Makes 18 qt saved on Bacon Shallot Gastrique). 5b is shipped (PR #203, `b0e6e9a`, 2026-12-08; Stephen's phone check passed the same day). Slice 6 is shipped (PR #209, `c317bda`, 2026-12-29; Stephen's phone check passed the same day). Slice 7 is built (2026-12-30, branch `recipe-costing-slice7`) and merges after December's inventory count closes. Slice 7b (Download) is next.** It is built in a separate window: this plan is owned by the planning window, the build window
 records each slice "as built" here, and any change to the design goes back to the planner. Every
 decision in "Decisions" was Stephen's, in the interview that produced this document. The design
 choices made without asking are listed under "Decided in planning, not asked" so they can be
@@ -236,8 +236,9 @@ Four rules, and everything below obeys them:
 - A multi-part recipe shows its part headers (`— CHEESE BASE —`) where the text has them.
 - *Not costed* is the yellow highlighter (`.ing-pack.unset`'s fill in `kitchen.css`), not red.
   Complete is not green.
-- **Price →** opens Ingredient Costs with its filter set to the item. Coming back, or refreshing,
-  picks up the new price.
+- **Price →** opens Ingredient Costs (the whole list; the price list reads nothing from its
+  address, and an unpriced item isn't in its list anyway: it's priced through ＋ Add). Coming back
+  (the Recipes tab, a refresh, or Safari's back) picks up the new price.
 
 ### How a line is costed
 
@@ -516,6 +517,10 @@ Stephen on 2026-11-02 and are folded in; M2–M4 are fixed by the contract above
 **Found while planning**, for whoever next touches `recipe_dashboard.html`: `formatIngredients()`
 and `formatMethod()` colour the part headers with an inline `#e85d3a` inside a JS string — a colour
 from outside the token set, which `check_styling.py` does not see because it is built at runtime.
+
+**D11 (open Recipe Costing at one ingredient)** is not built. The entry points exist —
+`openConv(ingredient_cost_id, unit)` and `openRecipeConv(recipeId, unit)` — so an address hook is a
+few lines; it is settled when Menu Builder Slice 5 is planned, as a change to this plan.
 
 ---
 
@@ -1160,6 +1165,12 @@ Shallot Gastrique 6 of 8, Cashew Dressing 6 of 12), 0 skipped, 0 linked to a rec
   `index.html`, `kitchen.css`, `tempest_costing.html`, `Recipes` and `recipe_dashboard.html` are
   untouched.
 - **Not proved here:** the phone check after the merge — a real recipe linked inside another.
+- **Shipped** as PR #209 (merge commit `c317bda`, 2026-12-29). **Stephen's phone check passed the
+  same day:** he linked *Meyer Lemon Aioli* (#65)'s line `4 cups roasted garlic aioli` to his house
+  *Roasted Garlic Aioli* (#56) for real. It said *Linked*, the line read *uses Roasted Garlic
+  Aioli, which is not complete* with **Open Roasted Garlic Aioli**, and Open worked. From Roasted
+  Garlic Aioli's `4 cups mayo` line, Meyer Lemon Aioli was listed as *uses this recipe — can't go
+  inside it*, tapping it did nothing, he tapped Cancel, and nothing was saved.
 
 ### Slice 7 — Ship it *(shared files, last)*
 
@@ -1170,6 +1181,75 @@ Shallot Gastrique 6 of 8, Cashew Dressing 6 of 12), 0 skipped, 0 linked to a rec
 
 **Done when:** Stephen reaches Recipes from the Recipe Costing tile on his iPhone without entering
 the PIN twice.
+
+#### Slice 7 as built (2026-12-30, branch `recipe-costing-slice7`)
+
+Live counts at the start (read-only, 2026-12-29): 47 active recipes, 371 lines, 13 part headers;
+13 active `recipe_lines` (one linked to a recipe: Meyer Lemon Aioli → Roasted Garlic Aioli), 1
+ingredient conversion, 1 yield, 1 recipe conversion; `ingredient_costs` 250 (242 active);
+`inventory_counts` only October (closed, practice), no December row. `main` was `18b2110`.
+
+**Stephen's decisions** (2026-12-29, the fifth 2026-12-30):
+1. Build now; **merge only after December's inventory count is closed.**
+2. The hub tile stays as it is (opens Ingredients); `index.html` untouched.
+3. Leaving the price list mid-invoice by the Recipes tab **asks first**, in the page.
+4. **Download** (.xlsx) is its own Slice 7b, right after this one.
+5. While a price is still saving, **Recipes and ← Home wait and say so.**
+
+- **The tab bar.** Under the header row on both pages:
+  `<nav class="mode-toggle cost-tabs" aria-label="Recipe Costing">`, kitchen.css's segmented
+  toggle. The current page is a `span.mode-btn.active[aria-current=page]`, the other an
+  `a.mode-btn` (price list: `#tabRecipes`). A page-only `.cost-tabs` rule, identical on both
+  pages, makes each tab 44px tall. No `kitchen.css`, `recipe-math.js` or `index.html` change; no
+  `?v=` bump. The PIN is asked once: both pages share `sessionStorage['boxkitchen_mgr']`
+  (proved both ways).
+- **The ask** (`#leaveModal` on the price list). Only in invoice mode does the Recipes tab ask:
+  *Go to Recipes?* — *You're working invoice X (Dec 28). Going to Recipes clears it here; set it
+  again when you come back.* (or *…an invoice with no number yet…*). **Stay** (or the backdrop)
+  closes it and changes nothing, focus back on the tab; **Go to Recipes** leaves. In Setting up
+  the tab just goes. It writes nothing; no `confirm()`.
+- **The hold** (ruling 9). "Still saving" = `savingKey` or `histOut` holds anything: a price save
+  still out (Retire's write holds `savingKey` too, so it holds as well) or a price-history row
+  still out. An owed row (`historyOwed`) doesn't count. Then the Recipes tab and the header
+  ← Home don't leave: `#leaveModal` shows *Still saving* — *A price is still saving. Leaving now
+  can lose its price history. Wait until it says saved, then tap Recipes (← Home) again.* — with
+  one **OK** (Go hidden), focus back where it came from. It comes before the invoice ask; Go to
+  Recipes re-checks. ← Home still never asks about an invoice. No lock: Save, Cancel and the list
+  behave as before; no write path changed.
+  - **Known limit:** a refresh, closing the tab, Safari's back swipe, or the phone locking or
+    killing Safari can't be held, and can still cut off a save and lose its history row — as the
+    price list plan already says of an owed row.
+- **The re-read** (Recipes page only). On `pageshow` with `persisted` (Safari restoring the page
+  from memory, e.g. a swipe back after pricing) and unlocked, it calls `init()` — GETs only. The
+  open recipe stays open, or drops to the list if it is gone. Never on a normal load, never
+  locked.
+- **Print** (headless Chrome, Letter, backgrounds off): the price list, the Recipes list and one
+  recipe with costed, not-costed and recipe-inside lines. No tabs, no ask, no buttons; every state
+  and total reads as words. No print rule needed. (*← Recipes* and *Show retired* still print —
+  as before this slice.)
+- **`scripts/check_costing.py`**: 734 assertions, 28 scenarios (3 new: `tabs`, `leave`, `hold`),
+  9 breaks caught (new break runner): the ask skipped in invoice mode, the ask shown in Setting
+  up, Go leaving with the ask open, Stay changing the invoice, a tab under 44px, the hold removed
+  from the tab, from ← Home, the hold ignoring `histOut`, the hold on after everything settled.
+- **`scripts/check_recipe_costing.py`**: 859 assertions, 30 scenarios (2 new: `tabs`,
+  `backread`), 21 breaks caught (4 new: no re-read on a persisted pageshow, a re-read on every
+  pageshow, a re-read while locked, the open recipe dropped to the list). `--live` (read-only):
+  47 / 371 / 13, 13 linked lines, 46 house recipes offered, Meyer Lemon Aioli reads *uses Roasted
+  Garlic Aioli, which is not complete*, the bar shown, no writes.
+- `check_recipe_math.py` (729, 30 breaks), `check_menu_builder.py` (701) and `check_styling.py`
+  (75 on the register) are clean.
+- **Not proved here:** the phone check and Stephen's Mac print preview, after the merge.
+
+### Slice 7b — Download *(the planner's sketch; the 7b ticket settles it)*
+
+- A **Download** button on the Recipes tab makes one `.xlsx`, the way Flash does it: the vendored
+  SheetJS loaded only when tapped, plain values, no formulas.
+- It holds every active recipe's state, batch cost, Makes, cost per yield unit, portion and
+  *estimate*, plus each recipe's lines (as written, amount, unit, what it's linked to, cost or
+  reason).
+
+**Done when:** it opens in Google Sheets, Excel and Numbers, matches the screen to the cent, and
+writes nothing.
 
 ---
 
