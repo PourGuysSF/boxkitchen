@@ -58,6 +58,7 @@
   .vendor-name.schmitz{color:var(--tomato)}
   .vendor-name.asia{color:#a25c00}
   .vendor-name.cooks{color:#2d6a4f}
+  .vendor-name.panorama{color:var(--ink)}
   .vendor-right{display:flex;align-items:center;gap:8px}
   .vendor-count{font-family:var(--font-cond);font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--grey);background:var(--paper);border:1px solid var(--hair);padding:2px 8px;border-radius:10px;font-variant-numeric:tabular-nums}
   /* "this vendor has items on the order" — weight and border, not hue */
@@ -214,8 +215,8 @@ var curOrder={birite:null,produce:null},prevOrders={birite:[],produce:[]};
 var viewMode='today';
 var submitting={birite:false,produce:false},creatingDraft={birite:false,produce:false},saveTimer={birite:null,produce:null},pendingSave={birite:false,produce:false};
 var biriteVendors=['Birite','Dairy'];
-var produceVendors=['Schmitz Ranch','Asia Intl','Cooks Produce'];
-var vendorColors={'Birite':'birite','Dairy':'dairy','Schmitz Ranch':'schmitz','Asia Intl':'asia','Cooks Produce':'cooks'};
+var produceVendors=['Schmitz Ranch','Asia Intl','Cooks Produce','Panorama'];
+var vendorColors={'Birite':'birite','Dairy':'dairy','Schmitz Ranch':'schmitz','Asia Intl':'asia','Cooks Produce':'cooks','Panorama':'panorama'};
 var catByVendor={},catRegistryLoaded=false;
 
 function itemsInGuide(g){var vs=g==='birite'?biriteVendors:produceVendors;return items.filter(function(it){return vs.indexOf(it.vendor)!==-1;});}

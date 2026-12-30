@@ -1,11 +1,11 @@
 # Menu Builder — what a draft dish might cost (B7)
 
-Status, 2026-12-08: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's phone test done with
+Status, 2026-12-28: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's phone test done with
 his first real dish, *Squash grill cheese*). **Slice 0b shipped** (PR #173). **Slice 2 shipped** (#192,
-lines from the price list) and was **phone-checked 2026-11-23: no box zoomed**. Recipe Costing
-Slice 4 (#200) put the page on `recipe-math.js?v=3` (main has since moved on; the page follows main's
-number). **Slice 3 is built** (guesses and house recipes, branch `menu-builder-slice3`, see "Slice 3 —
-as built"), waiting on its PR and Stephen's phone check.
+lines from the price list) and was **phone-checked 2026-11-23: no box zoomed**. **Slice 3 shipped**
+(#206, `344fbad`, 2026-12-09, guesses and house recipes) and was **phone-checked 2026-12-13: no box
+zoomed**. The page loads `recipe-math.js?v=5`, main's number (Recipe Costing 5b, #203); it always
+follows main's. **Next: Slice 4, the numbers.**
 Recipe Costing's Slice 3 (`lineCost()`) merged as #187. Every row of "Decisions" is Stephen's; the
 design choices made without asking are under "Decided in planning, not asked" so they can be
 overruled. Worktree `~/Developer/boxkitchen-menu`; each slice gets its own branch from `origin/main`.
@@ -577,7 +577,14 @@ change; no `?v=` change of its own.
   `check_styling.py` clean, `FS_REGISTER` unchanged. Read-only render against live, writes blocked:
   *Squash grill cheese* opens with its one active line; picker 332 rows, 47 house recipes; *aioli*
   gives 4 matches; nothing picked; no write attempted.
-- **Not yet:** Stephen's phone check on *Squash grill cheese*.
+- **Shipped** as #206 (squash `344fbad`, merged 2026-12-09).
+- **Phone check passed 2026-12-13** on Stephen's iPhone, on *Squash grill cheese*. A house-recipe
+  line: *3 oz Squash Aioli*, his estimate $0.50, saved, then reopened for the amount-changed step.
+  A guess line: *2 oz kuri squash*, guessed $7.50 for 5 lb, read **GUESS**, *guessed $7.50 for
+  5 lb*, $0.19. A cups amount against that per-lb guess was refused with the same-kind words, then
+  Cancel. The total read *$0.69 a plate* (not *At least*; salt skipped on purpose) and *includes 1
+  guess, 1 estimate*, naming both. No box zoomed in by itself, nothing confusing. Both lines are
+  real and stay on the dish.
 
 ### Slice 4 — The numbers
 
