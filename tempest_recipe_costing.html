@@ -171,6 +171,11 @@
      the window (never a browser confirm). A border and weight, never hue. */
   .cv-ask{margin-top:16px;padding:12px;border:2px solid var(--ink);border-radius:8px;font-weight:600;color:var(--ink)}
   .cv-ask-btns{display:flex;gap:10px;margin-top:12px}
+  /* Slice 7 — used by tempest_costing.html and tempest_recipe_costing.html: the
+     Ingredients | Recipes bar (.cost-tabs on kitchen.css's .mode-toggle / .mode-btn).
+     Identical on both pages. 44px tap target; no colour of its own. */
+  .cost-tabs{margin:10px 0 2px}
+  .cost-tabs .mode-btn{min-height:44px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 </style>
 </head>
 <body>
@@ -193,6 +198,7 @@
     <h1>Recipe <span>Costing</span></h1>
     <div class="lock-tag">🔒 Manager</div>
   </div>
+  <nav class="mode-toggle cost-tabs" aria-label="Recipe Costing"><a class="mode-btn" href="tempest_costing.html">Ingredients</a><span class="mode-btn active" aria-current="page">Recipes</span></nav>
   <div class="subrow">
     <div class="count-tag" id="countTag">—</div>
   </div>

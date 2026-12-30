@@ -117,6 +117,11 @@
   /* the reference a row was filed under, beside its source */
   .hist-row .hinv{margin-left:6px;font-family:var(--font-cond);font-size:11px;font-weight:600;
                   letter-spacing:.06em;color:var(--ink)}
+  /* Slice 7 — used by tempest_costing.html and tempest_recipe_costing.html: the
+     Ingredients | Recipes bar (.cost-tabs on kitchen.css's .mode-toggle / .mode-btn).
+     Identical on both pages. 44px tap target; no colour of its own. */
+  .cost-tabs{margin:10px 0 2px}
+  .cost-tabs .mode-btn{min-height:44px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 </style>
 </head>
 <body>
@@ -139,6 +144,7 @@
     <h1>Ingredient <span>Costs</span></h1>
     <div class="lock-tag">🔒 Manager</div>
   </div>
+  <nav class="mode-toggle cost-tabs" aria-label="Recipe Costing"><span class="mode-btn active" aria-current="page">Ingredients</span><a class="mode-btn" href="tempest_recipe_costing.html">Recipes</a></nav>
   <div class="toolbar">
     <input class="search" id="search" type="text" placeholder="Search items…" autocomplete="off" oninput="render()">
     <button class="new-btn" onclick="openAdd()">＋ Add</button>
