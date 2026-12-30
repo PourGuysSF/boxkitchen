@@ -4,8 +4,9 @@ Status, 2026-12-28: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's p
 his first real dish, *Squash grill cheese*). **Slice 0b shipped** (PR #173). **Slice 2 shipped** (#192,
 lines from the price list) and was **phone-checked 2026-11-23: no box zoomed**. **Slice 3 shipped**
 (#206, `344fbad`, 2026-12-09, guesses and house recipes) and was **phone-checked 2026-12-13: no box
-zoomed**. The page loads `recipe-math.js?v=5`, main's number (Recipe Costing 5b, #203); it always
-follows main's. **Next: Slice 4, the numbers.**
+zoomed**. **Slice 4 built** 2026-12-29 on branch `menu-builder-slice4` (the numbers — see "Slice 4 —
+as built"). The page loads `recipe-math.js?v=6`, main's number (Recipe Costing Slice 6, #209); it
+always follows main's. **Next: Slice 4 merged and checked, then Slice 4b (Download for Excel).**
 Recipe Costing's Slice 3 (`lineCost()`) merged as #187. Every row of "Decisions" is Stephen's; the
 design choices made without asking are under "Decided in planning, not asked" so they can be
 overruled. Worktree `~/Developer/boxkitchen-menu`; each slice gets its own branch from `origin/main`.
@@ -79,9 +80,11 @@ recipe line.
   onion*, onions bought by the lb) is typed in the price's kind of measure (*5 oz onion*), or gets
   a conversion added **on Recipe Costing** (a link there, not a second door) once that exists.
   Allowing estimates here would be a second, unofficial way of costing a real ingredient.
-- **An incomplete dish says "at least".** Lines not yet costed can only add cost, so a dish with
-  one uncosted line shows *at least $3.85 a plate · at least 27.5%*, and says which line and why.
-  Its suggested price says *at least* too.
+- **An incomplete dish says only what is certain** *(Stephen, 2026-12-29)*. Lines not yet costed
+  can only add cost, so a dish with one uncosted line shows *at least $3.85 a plate · at least
+  27.5% · not judged yet*, and says which line and why. It reads *over* only when the floor is
+  already over; never *in range*, never *under*. Its suggested price is one floor, *suggested at
+  least $14.00*.
 - **Soft numbers are named.** A total built on a guess, a typed estimate, or (later) an estimated
   conversion or yield from Recipe Costing says so — *includes 1 guess, 1 estimate* — and names
   the lines.
@@ -177,7 +180,7 @@ in the same kind of measure as its price.
 │   includes 1 guess                            │
 │ Pork Belly Bao                          Idea  │
 │   at least $4.10 plate · no menu price yet    │
-│   suggested at least $15.00–$15.50            │
+│   suggested at least $15.00                   │
 ├───────────────────────────────────────────────┤
 │ Show dropped (2)                              │
 └───────────────────────────────────────────────┘
@@ -205,7 +208,8 @@ in the same kind of measure as its price.
 │ At least $2.15 a plate                        │
 │ 1 line not costed (no price yet)              │
 │ includes 1 guess, 1 estimate                  │
-│ Menu price [ 14.00 ]  → at least 15.4% · under│
+│ Menu price [ 14.00 ]  → at least 15.4%        │
+│                         · not judged yet      │
 │ Target  [ 26 ]–[ 28 ]% → suggested ≥ $8.00    │
 │ Notes [ …                                   ] │
 └───────────────────────────────────────────────┘
@@ -259,17 +263,22 @@ guess and the amount in the same kind of measure*.
 
 - **Plate cost** = (sum of the costed lines, unrounded) ÷ *makes N plates*. Rounded only on
   screen.
-- **Complete** when every active line is costed or skipped on purpose. Otherwise the plate cost,
-  the %, and the suggested price all say **at least**.
+- **Complete** when every active line is costed or skipped on purpose. Otherwise the dish says only
+  what is certain *(Stephen, 2026-12-29)*: *at least $X a plate*; *at least N%* with *not judged yet
+  (1 line not costed)*, or *over* if the floor is already over — never *in range* or *under*; and
+  one floor, *suggested at least $Y* (the lowest half dollar not *over*), never a range.
+- **Nothing costed** (no line costed, only skips or reasons) → *Nothing costed yet*: no %, no
+  verdict, no suggestion; never *$0.00* or *0.0%*.
 - **Food cost %** = plate cost ÷ menu price × 100, shown to one decimal. *In range* when the shown
   value is between the dish's low and high target (inclusive), *over* above, *under* below — the
   comparison uses the shown value, so 28.0% never reads *over*.
-- **Suggested price**: the low end is plate cost ÷ (high target ÷ 100), **rounded up** to the next
-  $0.50; the high end is plate cost ÷ (low target ÷ 100), **rounded down** to the $0.50 below.
-  Example: a $4.20 plate at 26–28% → $15.00 and $16.15 → **$15.00–$16.00**. If no half-dollar lands
-  inside (a very cheap dish), the exact cents are shown with *no half-dollar price lands in
-  26–28%*.
-- **No menu price** → the % reads *—* and the suggested price still shows.
+- **Suggested price** = **exactly the half-dollar prices that read *in range*** when typed as the
+  menu price (to the half dollar, rounded inward, made exact; worked in whole cents, each candidate
+  tested with the shown %). So the suggestion can never name a price the % line then calls *over*
+  or *under*. Example: a $4.20 plate at 26–28% → **$15.00–$16.00**; one price → *$2.50*. If no half
+  dollar lands (a very cheap dish), the same rule in 1¢ steps: *$0.36–$0.38 · no half-dollar price
+  lands in 26–28%*; if no cent lands either, *no price lands in 27%*.
+- **No menu price** → the % reads *no menu price yet* and the suggested price still shows.
 
 ### Printing
 
@@ -376,7 +385,7 @@ section). If any of these changes in the approved version, this plan changes wit
 
 ## Slices
 
-Seven, small, each reviewable in one sitting. The page stays **unlinked** — reachable only by its
+Eight, small, each reviewable in one sitting (Slice 4b added 2026-12-29). The page stays **unlinked** — reachable only by its
 address — until the last one. Every write path is proved against a stubbed `api()` before any phone
 test.
 
@@ -596,6 +605,49 @@ change; no `?v=` change of its own.
 **Done when:** totals, %, and suggested prices match a hand calculation to the cent on fixtures
 covering every line kind, a batch of 30, an incomplete dish, a dish at exactly 26.0% and 28.0%, and
 a dish too cheap for a half-dollar price.
+
+### Slice 4 — as built (2026-12-29, branch `menu-builder-slice4`)
+
+Built from `~/Developer/MENU-SLICE-4-TICKET.md` and Stephen's four answers of 2026-12-29. No database
+change and no new write: typing, opening a dish, Print and Command-P send no request.
+
+- **The math, page-only** (never `recipe-math.js`): `shownPct()` is the only rounding of a %;
+  `verdictOf()` is always fed the shown number (a $4.20 plate at $15 reads *28.0% · in range*);
+  `suggestRange()` / `priceLo()` / `priceHi()` search whole cents for the half-dollar (then 1¢)
+  prices that read *in range*; `judge()` applies the unfinished and nothing-costed rules. The list
+  and the dish screen both call `judge()`, so a saved dish reads the same in both places.
+- **The dish screen follows the boxes as typed**: `typedDish()` reads Makes, price and targets by
+  `readDish()`'s own rules (which now calls it); `dishEdited()` redraws; `dishTotal()` is fed the
+  typed plates. A bad box gives its words (*fix the menu price…*, *fix the target…*, *Type how many
+  plates…*). *Not saved yet — tap Save to keep these numbers.* shows when Makes, price or a target
+  differs from the saved dish (14 = 14.00); Save lands → gone.
+- **The menu view, saved values only**: line 2 *$0.69 plate · $11.00 · 6.3% · **under*** (or
+  *working out the cost…*, *cost could not load*, *no lines yet*, *nothing costed yet*, the
+  *at least* shapes); a new third line (`.mb-row-more`): the suggestion only when there's no menu
+  price, *N lines not costed*, *includes N guesses, N estimates*. `loadLines()` and `landLine()`
+  now also call `render()`. Intro: *Costs follow today's prices.*
+- **One wording beyond the ticket:** when no price lands at all, the line reads *no price lands in
+  26–28%* with no *Suggested* in front.
+- **Print**: *Print the menu* (in `.subrow`) and *Print this dish* (above *← Menu / Save*), both
+  `link-btn`, 44px, in `LOCK_IDS`; blur, then `window.print()` after 50 ms. `openDish()` adds
+  `body.mb-dish-open`, `closeDish()` removes it; `#printDish` (outside every modal) is rebuilt on
+  every dish redraw from the screen's own lines and total, with taps and links stripped; the page's
+  `@media print` shows it in place of `#app` while the class is on. The menu prints a *Printed Dec
+  29, 2026 · costs at that day's prices* line, a *Showing N of M drafts — filter: …* line when
+  filtered, and *Dropped* on dropped rows. New classes: `.mb-verdict`, `.mb-row-more`,
+  `.mb-unsaved`, `.mb-print`, `.mb-print-only`, `.mb-printed`, `.mb-pmeta`, `.mb-pnotes`.
+- **Proved** (`check_menu_builder.py`, 39 scenarios, 701 assertions, 24 deliberate breaks):
+  `lnum` (every fixture of the ticket to the cent + a sweep of $0.05–$25.00 in 1¢ steps × four
+  targets), `ltype`, `lrows`, `lnoload`, `lprint` (print media emulated by copying the page's
+  `@media print` rules). Old exact-text assertions updated only as the ticket's ruling 10 allowed.
+  A read-only render against live with writes blocked: *Squash grill cheese* reads *$0.69 plate ·
+  $11.00 · 6.3% · under* and *Suggested $2.50*; nothing written.
+- **Not yet proved:** the iPhone screen check and the Mac print preview (Step 8, after merge).
+
+### Slice 4b — Download for Excel *(Stephen, 2026-12-29)*
+
+Its own small slice, right after Slice 4: the menu view and a dish as a spreadsheet, built the way
+Flash's download works. Ticketed after Slice 4 ships and is checked.
 
 ### Slice 5 — Hook up to Recipe Costing · waits on the costing plan's Slices 4–6 being live
 

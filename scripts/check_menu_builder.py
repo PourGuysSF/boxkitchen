@@ -47,7 +47,9 @@ SCENARIOS = ("gate", "empty", "loadfail", "list", "create", "createlost",
              "lview", "lpick", "ladd", "ledit", "llost", "lbusy",
              # Slice 3: guesses and house recipes
              "lsql", "ldone", "lguess", "lrecipe", "lestimate", "lrdel", "lrfail",
-             "llink", "lswitch", "lmix", "llost3")
+             "llink", "lswitch", "lmix", "llost3",
+             # Slice 4: the numbers
+             "lnum", "ltype", "lrows", "lnoload", "lprint")
 
 
 def find_chrome():
@@ -200,6 +202,8 @@ HARNESS = r"""
                        'drop' not written, no answer; 'defer' answer held */
   if(SCEN==='loadfail')window.__h.next.push('err');
   if(SCEN==='lrfail')window.__h.failRead.Recipes=true;   /* before the page script loads */
+  if(SCEN==='lnoload')window.__h.failRead.menu_draft_lines=true;
+  if(SCEN==='lrows')window.__h.failRead.menu_draft_lines='hold';   /* answered when the test says */
   function clone(x){return JSON.parse(JSON.stringify(x));}
   function table(u){var m=u.match(/\/rest\/v1\/([A-Za-z_]+)/);return m?m[1]:'';}
   function query(u){var q={},s=u.split('?')[1]||'';s.split('&').forEach(function(kv){var i=kv.indexOf('=');if(i>0)q[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1));});return q;}
@@ -300,6 +304,7 @@ HARNESS = r"""
     var t=table(u),q=query(u);
     if(!T[t])return {status:403,text:'{"message":"harness: '+t+' is not this page\'s table"}'};
     if(m==='GET'){
+      if(window.__h.failRead[t]==='hold')return {defer:true,res:{status:200,text:JSON.stringify(read(t,q))}};
       if(window.__h.failRead[t])return {err:true};
       var plan=window.__h.next.shift();
       if(plan==='err')return {err:true};
@@ -425,8 +430,8 @@ RUNNER = r"""
       ok('list: count line',byId('countTag').textContent==='6 drafts · target 26–28%',byId('countTag').textContent);
       var r=rowNamed('Winter Squash Melt');
       ok('list: status word on the row',r&&r.querySelector('.uc').textContent==='Testing');
-      ok('list: price and "costs come later" on the second line',r&&r.querySelector('.ing-pack').textContent==='$14.00 · costs come later',r&&r.querySelector('.ing-pack').textContent);
-      ok('list: no price says so',rowNamed('Pork Belly Bao').querySelector('.ing-pack').textContent==='no menu price yet · costs come later');
+      ok('list: price on the second line, "costs come later" gone',r&&r.querySelector('.ing-pack').textContent==='$14.00 · no lines yet',r&&r.querySelector('.ing-pack').textContent);
+      ok('list: no price says so',/^no menu price yet · /.test(rowNamed('Pork Belly Bao').querySelector('.ing-pack').textContent)&&!/costs come later/.test(byId('listBody').textContent),rowNamed('Pork Belly Bao').querySelector('.ing-pack').textContent);
       ok('list: half dollars print as cents',rowNamed('Beet Salad').querySelector('.ing-pack').textContent.indexOf('$11.50')===0);
       ok('list: no cost number anywhere',!/%\s*·|plate/.test(byId('listBody').textContent));
       ok('list: Show dropped (2)',byId('droppedToggle')&&byId('droppedToggle').textContent==='Show dropped (2)');
@@ -767,7 +772,7 @@ RUNNER = r"""
       ok('lview: the skip line names itself on the highlighter',/Salt to taste · not costed on purpose/.test(lineTexts()[4])&&!!lrow(5).querySelector('.mb-why'));
       var t=dishTotal(findDraft(DID(2)),ls);
       ok('lview: dishTotal to the cent',near(t.perPlate,5.5)&&t.skipped===1&&!t.atLeast&&t.notCosted.length===0,JSON.stringify(t));
-      ok('lview: "$5.50 a plate", then 1 skipped',totalText()==='$5.50 a plate1 skipped on purpose',totalText());
+      ok('lview: "$5.50 a plate", then 1 skipped',totalText()==='$5.50 a plateMenu price $14.00 → 39.3% · over (target 26–28%)Suggested $20.00–$21.001 skipped on purpose',totalText());
       ok('lview: the subtitle no longer says costs come later',!/costs come later/.test(byId('dishModal').querySelector('.msub').textContent));
       closeDish(true);click(rowNamed('Beet Salad'));
     });
@@ -790,17 +795,17 @@ RUNNER = r"""
     step(function(){
       var t=dishTotal(findDraft(DID(10)),linesOf(DID(10)));
       ok('lview: a batch of 4 divides',near(t.batch,5)&&near(t.perPlate,1.25),JSON.stringify(t));
-      ok('lview: "$1.25 a plate ($5.00 for the batch of 4)"',totalText()==='$1.25 a plate ($5.00 for the batch of 4)',totalText());
+      ok('lview: "$1.25 a plate ($5.00 for the batch of 4)"',totalText()==='$1.25 a plate ($5.00 for the batch of 4)no menu price yetSuggested $4.50',totalText());
       closeDish(true);click(rowNamed('Seasoning'));
     });
     step(function(){
-      ok('lview: nothing is rounded before it is summed ($0.018 -> $0.02)',totalText()==='$0.02 a plate',totalText());
+      ok('lview: nothing is rounded before it is summed ($0.018 -> $0.02)',totalText()==='$0.02 a plateno menu price yetno price lands in 26–28%',totalText());
       closeDish(true);click(rowNamed('Pork Belly Bao'));
     });
     step(function(){
       ok('lview: no lines says so',totalText()==='No lines yet.'&&lineRows().length===0,totalText());
       ok('lview: read only',writes().length===0);
-      ok('lview: the menu view still says costs come later',/costs come later/.test(byId('listBody').textContent));
+      ok('lview: the menu view no longer says costs come later',!/costs come later/.test(byId('listBody').textContent));
     });
   }
   if(S==='lpick'){
@@ -890,7 +895,7 @@ RUNNER = r"""
       ok('ladd: never-written columns are absent; the five new ones null',b&&noNever(b)&&new5Null(b));
       ok('ladd: one row in the table',T.menu_draft_lines.filter(function(r){return r.draft_id===d1;}).length===1);
       ok('ladd: the editor closes and the line shows its cost',!shown('lineModal')&&/6 oz Shredded jack cheese/.test(lineTexts()[0])&&/\$1\.50$/.test(lineTexts()[0]),lineTexts()[0]);
-      ok('ladd: the total follows',totalText()==='$1.50 a plate',totalText());
+      ok('ladd: the total follows',totalText()==='$1.50 a plateno menu price yetSuggested $5.50',totalText());
       ok('ladd: the dish\'s unsaved notes are untouched',byId('dNotes').value==='typed, not saved'&&dishDirty()&&patches().filter(function(r){return r.t==='menu_drafts';}).length===0);
       click(byId('addLine'));
     });
@@ -912,7 +917,7 @@ RUNNER = r"""
       ok('ladd: skip body values (unit null when no amount)',b&&b.skip===true&&b.own_name==='Salt to taste'&&b.qty===null&&b.unit===null&&b.ingredient_cost_id===null&&b.linked_name===null&&b.position===2&&b.draft_id===d1,JSON.stringify(b));
       ok('ladd: never-written columns are absent; the five new ones null',b&&noNever(b)&&new5Null(b));
       ok('ladd: a second line gets its own id',b&&b.id!==lwrites()[0].body.id&&T.menu_draft_lines.filter(function(r){return r.draft_id===d1;}).length===2);
-      ok('ladd: the skip shows, the total counts it',/Salt to taste · not costed on purpose/.test(lineTexts()[1])&&totalText()==='$1.50 a plate1 skipped on purpose',totalText());
+      ok('ladd: the skip shows, the total counts it',/Salt to taste · not costed on purpose/.test(lineTexts()[1])&&totalText()==='$1.50 a plateno menu price yetSuggested $5.501 skipped on purpose',totalText());
       ok('ladd: no PATCH was needed',patches().length===0);
     });
   }
@@ -1131,7 +1136,7 @@ RUNNER = r"""
         b.ingredient_cost_id===null&&b.sub_recipe_id===null&&b.linked_name===null&&b.estimate_cost===null&&b.skip===false&&b.note==='crumbled'&&b.position===1&&b.active===true,JSON.stringify(b));
       ok('lguess: never-written columns are absent',b&&noNever(b));
       ok('lguess: the row: GUESS and $1.75 (2 oz of $14/lb)',/2 oz Calabrian chili crisp · GUESS/.test(lineTexts()[0])&&/\$1\.75$/.test(lineTexts()[0]),lineTexts()[0]);
-      ok('lguess: the total names the guess, and is not "at least"',/^\$1\.75 a plateincludes 1 guessguess: Calabrian chili crisp$/.test(totalText()),totalText());
+      ok('lguess: the total names the guess, and is not "at least"',/^\$1\.75 a plateno menu price yetSuggested \$6\.50includes 1 guessguess: Calabrian chili crisp$/.test(totalText()),totalText());
       click(byId('addLine'));
     });
     step(function(){click(byId('lnGuess'));});
@@ -1365,10 +1370,228 @@ RUNNER = r"""
       var t=dishTotal(findDraft(DID(14)),linesOf(DID(14)));
       ok('lmix: price + guess + estimates + skip, to the cent',near(t.batch,7)&&near(t.perPlate,1.75)&&!t.atLeast&&t.skipped===1,JSON.stringify(t));
       ok('lmix: soft names: 1 guess, 2 estimates',JSON.stringify(t.soft)==='{"guesses":["Calabrian chili crisp"],"estimates":["Squash Aioli","Garlic Confit"]}',JSON.stringify(t.soft));
-      ok('lmix: the total reads as ruled',totalText()==='$1.75 a plate ($7.00 for the batch of 4)includes 1 guess, 2 estimatesguess: Calabrian chili crisp · estimates: Squash Aioli, Garlic Confit1 skipped on purpose',totalText());
-      ok('lmix: the menu view still says costs come later',/costs come later/.test(byId('listBody').textContent));
+      ok('lmix: the total reads as ruled',totalText()==='$1.75 a plate ($7.00 for the batch of 4)no menu price yetSuggested $6.50includes 1 guess, 2 estimatesguess: Calabrian chili crisp · estimates: Squash Aioli, Garlic Confit1 skipped on purpose',totalText());
+      ok('lmix: the menu view no longer says costs come later',!/costs come later/.test(byId('listBody').textContent));
       ok('lmix: read only',writes().length===0);
     });
+  }
+  if(S==='lnum'){
+    /* Slice 4, rulings 2-5: the fixtures table of MENU-SLICE-4-TICKET, to the cent,
+       then the property sweep. Pure functions only: nothing is drawn or sent. */
+    function T4(plate,o){o=o||{};return {lines:o.lines==null?3:o.lines,costed:o.costed==null?2:o.costed,atLeast:!!o.atLeast,perPlate:plate,batch:plate,plates:1};}
+    function says(j){
+      if(j.nothing)return 'Nothing costed yet';
+      var p=j.pct===null?'no menu price yet':(j.pct!==j.pct?'bad price':(j.atLeast?'at least ':'')+pctText(j.shown)+' · '+(j.verdict||'not judged yet'));
+      return p+' | '+(j.suggest||'-');
+    }
+    function fx(name,plate,price,low,high,want,o){
+      var j=judge(T4(plate,o),price,low,high),got=says(j);
+      ok('lnum: '+name+' reads "'+want+'"',got===want,got);
+    }
+    step(function(){
+      fx('F0 4.20',4.20,null,26,28,'no menu price yet | $15.00–$16.00');
+      fx('F1 0.6875 at $11',0.6875,11,26,28,'6.3% · under | $2.50');
+      fx('F2a 3.64 at $14',3.64,14,26,28,'26.0% · in range | $13.00–$14.00');
+      fx('F2b 3.92 at $14',3.92,14,26,28,'28.0% · in range | $14.00–$15.00');
+      fx('F2c 3.9256 at $14',3.9256,14,26,28,'28.0% · in range | $14.00–$15.00');
+      fx('F2d 3.9284 at $14',3.9284,14,26,28,'28.1% · over | $14.50–$15.00');
+      fx('F2e 3.6344 at $14',3.6344,14,26,28,'26.0% · in range | $13.00–$14.00');
+      fx('F2f 3.6316 at $14',3.6316,14,26,28,'25.9% · under | $13.00–$13.50');
+      fx('F2g 4.20 at $15',4.20,15,26,28,'28.0% · in range | $15.00–$16.00');
+      fx('F4a unfinished 3.50 at $14',3.50,14,26,28,'at least 25.0% · not judged yet | at least $12.50',{atLeast:true});
+      fx('F4b unfinished 4.20 at $14',4.20,14,26,28,'at least 30.0% · over | at least $15.00',{atLeast:true});
+      fx('F4c unfinished 3.50, no price',3.50,null,26,28,'no menu price yet | at least $12.50',{atLeast:true});
+      fx('F5 0.10 too cheap',0.10,null,26,28,'no menu price yet | $0.36–$0.38 · no half-dollar price lands in 26–28%');
+      fx('F6 1.00 at 27-27',1.00,null,27,27,'no menu price yet | $3.70–$3.71 · no half-dollar price lands in 27%');
+      fx('F7 0.01 at 27-27',0.01,null,27,27,'no menu price yet | no price lands in 27%');
+      fx('F8 only skips',0,14,26,28,'Nothing costed yet',{costed:0});
+      fx('no lines',0,14,26,28,'Nothing costed yet',{lines:0,costed:0});
+      ok('lnum: the target reads 26.5–28%',targetText(26.5,28)==='26.5–28%',targetText(26.5,28));
+      ok('lnum: the shown % is the raw one for F2g, so the raw would say over',4.20/15*100>28&&shownPct(4.20,15)===28);
+      /* F3: a batch of 30, every line kind, through the real lineState() */
+      var L=function(o){var b={id:'x'+Math.random(),qty:null,unit:null,ingredient_cost_id:null,sub_recipe_id:null,own_name:null,skip:false,guess_pack_qty:null,guess_pack_unit:null,guess_pack_price:null,estimate_cost:null,linked_name:null,active:true};for(var k in o)b[k]=o[k];return b;};
+      var ls=[L({qty:6,unit:'lb',ingredient_cost_id:12,linked_name:'Parmesan'}),
+              L({qty:2,unit:'lb',own_name:'Gouda guess',guess_pack_qty:1,guess_pack_unit:'lb',guess_pack_price:14}),
+              L({qty:1,unit:'qt',sub_recipe_id:201,linked_name:'Squash Aioli',estimate_cost:6.59}),
+              L({own_name:'salt',skip:true})];
+      var t=dishTotal({makes_plates:30},ls),j=judge(t,9,26,28);
+      ok('lnum: F3 batch is $67.02, $2.23 a plate',Math.abs(t.batch-67.02)<1e-9&&fmtMoney(t.perPlate)==='$2.23'&&fmtMoney(t.batch)==='$67.02'&&t.costed===3&&t.skipped===1&&!t.atLeast,JSON.stringify(t));
+      ok('lnum: F3 reads "24.8% · under | $8.00–$8.50"',says(j)==='24.8% · under | $8.00–$8.50',says(j));
+      /* a bad price and bad targets give way, the rest still shows */
+      var b=judge(T4(4.2),NaN,26,28);ok('lnum: a bad price has no %, keeps the suggestion',b.pct!==b.pct&&b.suggest==='$15.00–$16.00');
+      b=judge(T4(4.2),15,NaN,28);ok('lnum: bad targets: % with no verdict, no suggestion',b.shown===28&&!b.verdict&&!b.suggest);
+    });
+    step(function(){
+      /* the property sweep: $0.05 to $25.00 in 1c steps x four targets */
+      var TG=[[26,28],[25,30],[27,27],[30,32.5]],bad=[],n=0;
+      for(var c=5;c<=2500;c++){var plate=c/100;
+        for(var g=0;g<TG.length;g++){var lo=TG[g][0],hi=TG[g][1],r=suggestRange(plate,lo,hi),st=r.cents?1:50;n++;
+          function v(cents){return verdictOf(shownPct(plate,cents/100),lo,hi);}
+          if(r.none){for(var q=1;q<=Math.ceil(plate*10000/lo)+5;q++)if(v(q)==='in range'){bad.push(plate+'@'+lo+'-'+hi+' none, but '+q+'c lands');break;}continue;}
+          for(var p=r.lo;p<=r.hi;p+=st)if(v(p)!=='in range'){bad.push(plate+'@'+lo+'-'+hi+' '+p+' inside reads '+v(p));break;}
+          if(r.lo-st>0&&v(r.lo-st)==='in range')bad.push(plate+'@'+lo+'-'+hi+' below lo lands');
+          if(v(r.hi+st)==='in range')bad.push(plate+'@'+lo+'-'+hi+' above hi lands');
+          if(r.cents){for(var h=50;h<=r.hi+100;h+=50)if(v(h)==='in range'){bad.push(plate+' cents range, but '+h+' lands');break;}}
+          var f=priceLo(plate,hi,50);
+          if(v(f)==='over'||(f>50&&v(f-50)!=='over'))bad.push(plate+'@'+lo+'-'+hi+' floor '+f+' is not the lowest half dollar not over');
+          if(bad.length>5)break;}
+        if(bad.length>5)break;}
+      ok('lnum: property sweep, '+n+' cases',bad.length===0,bad.join('; '));
+    });
+  }
+  /* ---- Slice 4: the screens, the list, print ---- */
+  function pack(n){var r=rowNamed(n);return r?r.querySelector('.ing-pack').textContent:'(no row '+n+')';}
+  function more(n){var r=rowNamed(n),m=r&&r.querySelector('.mb-row-more');return m?m.textContent:'';}
+  function bold(n){var r=rowNamed(n),b=r&&r.querySelector('.ing-pack .mb-verdict');return b?b.textContent+'/'+getComputedStyle(b).fontWeight:'';}
+  /* print media: copy the page's own @media print rules into a screen sheet */
+  function printMode(on){
+    var old=byId('pmode');if(old)old.remove();if(!on)return;
+    var css='';for(var i=0;i<document.styleSheets.length;i++){var rs;try{rs=document.styleSheets[i].cssRules;}catch(e){continue;}
+      for(var j=0;j<rs.length;j++)if(rs[j].media&&/print/.test(rs[j].media.mediaText))for(var k=0;k<rs[j].cssRules.length;k++)css+=rs[j].cssRules[k].cssText+'\n';}
+    var st=document.createElement('style');st.id='pmode';st.textContent=css;document.head.appendChild(st);
+  }
+  function disp(el){return el?getComputedStyle(el).display:'(none)';}
+  if(S==='ltype'){
+    var n0;
+    step(function(){n0=H.reqs.length;click(rowNamed('Winter Squash Melt'));});
+    step(function(){
+      ok('ltype: opening a dish sends no request',H.reqs.length===n0,H.reqs.length-n0);
+      ok('ltype: the saved numbers show',/Menu price \$14\.00 → 39\.3% · over \(target 26–28%\)/.test(totalText())&&/Suggested \$20\.00–\$21\.00/.test(totalText())&&!/Not saved yet/.test(totalText()),totalText());
+      ['dName','dPlates','dPrice','dLow','dHigh','dNotes'].forEach(function(id){var v=byId(id).value;set(id,v+'1');set(id,v);});
+      ok('ltype: typing in each of the six boxes sends no request',H.reqs.length===n0,H.reqs.length-n0);
+      set('dPrice','21');
+    });
+    step(function(){
+      ok('ltype: the % follows the typed price',/Menu price \$21\.00 → 26\.2% · in range/.test(totalText())&&/Not saved yet — tap Save to keep these numbers\.$/.test(totalText()),totalText());
+      ok('ltype: the verdict word is bold',byId('dTotal').querySelector('.mb-verdict')&&getComputedStyle(byId('dTotal').querySelector('.mb-verdict')).fontWeight==='700');
+      ok('ltype: the list keeps the saved price while the dish is unsaved',/^\$5\.50 plate · \$14\.00 · 39\.3% · over$/.test(pack('Winter Squash Melt')),pack('Winter Squash Melt'));
+      set('dPrice','14.00');
+    });
+    step(function(){
+      ok('ltype: 14 and 14.00 are the same: no Not saved yet',!/Not saved yet/.test(totalText()),totalText());
+      set('dName','Winter Squash Melt II');set('dNotes','x');click(statusBtn('ready'));
+    });
+    step(function(){
+      ok('ltype: name, notes and status do not bring Not saved yet',!/Not saved yet/.test(totalText()),totalText());
+      set('dName','Winter Squash Melt');set('dNotes','');click(statusBtn('testing'));
+      set('dPrice','abc');
+    });
+    step(function(){
+      ok('ltype: a bad price gives its words, the suggestion stays',/fix the menu price to see the food cost %/.test(totalText())&&/Suggested \$20\.00–\$21\.00/.test(totalText())&&/Not saved yet/.test(totalText()),totalText());
+      ok('ltype: no error words under the box before Save',!err('ePrice'));
+      set('dPrice','0');
+    });
+    step(function(){
+      ok('ltype: a 0 price is not valid either',/fix the menu price/.test(totalText()),totalText());
+      set('dPrice','14');set('dPlates','0');
+    });
+    step(function(){
+      ok('ltype: bad Makes: its words, no %, no suggestion',/^Type how many plates it makes to see the cost a plate\./.test(totalText())&&!/Menu price|Suggested/.test(totalText())&&/Not saved yet/.test(totalText()),totalText());
+      set('dPlates','1');set('dLow','30');set('dHigh','20');
+    });
+    step(function(){
+      ok('ltype: bad targets: the % with no verdict, the suggestion gives way',/Menu price \$14\.00 → 39\.3%(?! ·)/.test(totalText())&&/fix the target to see the suggested price/.test(totalText()),totalText());
+      set('dLow','26');set('dHigh','28');set('dPrice','21');
+    });
+    step(function(){click(byId('addLine'));});
+    step(function(){click(byId('lnSkip'));});
+    step(function(){set('lnOwn','Pepper');click(byId('lnSave'));});
+    step(function(){
+      ok('ltype: a line saved while a typed price is unsaved keeps the typed numbers',lwrites().length===1&&/Menu price \$21\.00 → 26\.2% · in range/.test(totalText())&&/2 skipped on purpose/.test(totalText())&&/Not saved yet/.test(totalText()),totalText());
+      ok('ltype: and the list row redraws from saved values',/^\$5\.50 plate · \$14\.00/.test(pack('Winter Squash Melt')),pack('Winter Squash Melt'));
+      H.printed=0;window.print=function(){H.printed++;};n0=H.reqs.length;
+      byId('dPrice').focus();click(byId('printDishBtn'));return 150;
+    });
+    step(function(){
+      ok('ltype: Print this dish lets go of the box, then prints, no request',H.printed===1&&document.activeElement!==byId('dPrice')&&H.reqs.length===n0,H.printed);
+      window.dispatchEvent(new Event('beforeprint'));
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'p',metaKey:true,bubbles:true}));
+      ok('ltype: Command-P with the dish open sends no request',H.reqs.length===n0);
+      click(byId('dSave'));
+    });
+    step(function(){
+      var w=writes().filter(function(r){return r.t==='menu_drafts';});
+      ok('ltype: Save sends the typed price',w.length===1&&w[0].body.menu_price===21,JSON.stringify(w.map(function(r){return r.body;})));
+      ok('ltype: Save lands: numbers from the saved row, Not saved yet gone',/Menu price \$21\.00 → 26\.2% · in range/.test(totalText())&&!/Not saved yet/.test(totalText()),totalText());
+      ok('ltype: the list row now reads the saved price',/^\$5\.50 plate · \$21\.00 · 26\.2% · in range$/.test(pack('Winter Squash Melt')),pack('Winter Squash Melt'));
+    });
+  }
+  if(S==='lrows'){
+    step(function(){
+      ok('lrows: lines still loading: working out the cost',pack('Winter Squash Melt')==='$14.00 · working out the cost…'&&pack('Batch Soup')==='no menu price yet · working out the cost…',pack('Winter Squash Melt'));
+      H.failRead.menu_draft_lines=false;H.releaseDeferred();
+    });
+    step(function(){
+      ok('lrows: the list redraws when the lines finish loading',pack('Winter Squash Melt')==='$5.50 plate · $14.00 · 39.3% · over',pack('Winter Squash Melt'));
+      ok('lrows: the verdict is bold in the list',bold('Winter Squash Melt')==='over/700',bold('Winter Squash Melt'));
+      ok('lrows: finished, no price',pack('Batch Soup')==='$1.25 plate · no menu price yet'&&more('Batch Soup')==='suggested $4.50',pack('Batch Soup')+' | '+more('Batch Soup'));
+      ok('lrows: unfinished, with a price',pack('Beet Salad')==='at least $1.50 plate · $11.50 · at least 13.0% · not judged yet'&&more('Beet Salad')==='6 lines not costed',pack('Beet Salad')+' | '+more('Beet Salad'));
+      ok('lrows: unfinished, no price',pack('Guess Test')==='at least $5.53 plate · no menu price yet'&&more('Guess Test')==='suggested at least $20.00 · 2 lines not costed · includes 3 guesses',pack('Guess Test')+' | '+more('Guess Test'));
+      ok('lrows: includes counts only, no names',more('Mix')==='suggested $6.50 · includes 1 guess, 2 estimates',more('Mix'));
+      ok('lrows: no lines',pack('Pork Belly Bao')==='no menu price yet · no lines yet'&&more('Pork Belly Bao')==='',pack('Pork Belly Bao'));
+      ok('lrows: a price hides the suggestion on line 3',!/suggested/.test(more('Winter Squash Melt'))&&!/suggested/.test(more('Beet Salad')));
+      /* in-memory shapes (no write): unfinished and over; nothing costed; dropped */
+      findDraft(DID(5)).menu_price=4;
+      lines.push(Object.assign({},lines.filter(function(l){return l.skip;})[0],{id:'zz1',draft_id:DID(4)}));
+      lines.push(Object.assign({},lines.filter(function(l){return l.ingredient_cost_id===9;})[0],{id:'zz2',draft_id:DID(7)}));
+      render();click(byId('droppedToggle'));
+    });
+    step(function(){
+      ok('lrows: unfinished and already over says over',pack('Beet Salad')==='at least $1.50 plate · $4.00 · at least 37.5% · over'&&bold('Beet Salad')==='over/700',pack('Beet Salad'));
+      ok('lrows: nothing costed',pack('Apple Galette')==='no menu price yet · nothing costed yet'&&more('Apple Galette')==='',pack('Apple Galette'));
+      ok('lrows: a dropped row carries its numbers',pack('Old Meatloaf')==='$1.50 plate · $13.00 · 11.5% · under',pack('Old Meatloaf'));
+      ok('lrows: no request was a write',writes().length===0);
+    });
+  }
+  if(S==='lnoload'){
+    step(function(){
+      ok('lnoload: a failed line read says so in the list',pack('Winter Squash Melt')==='$14.00 · cost could not load'&&pack('Pork Belly Bao')==='no menu price yet · cost could not load',pack('Winter Squash Melt'));
+      click(rowNamed('Winter Squash Melt'));
+    });
+    step(function(){ok('lnoload: the dish screen keeps its Retry',/Could not load the lines/.test(totalText())&&!!byId('dTotal').querySelector('button'),totalText());});
+  }
+  if(S==='lprint'){
+    step(function(){
+      printMode(true);
+      ok('lprint: menu: #app prints, #printDish does not',disp(byId('app'))!=='none'&&disp(byId('printDish'))==='none',disp(byId('app'))+'/'+disp(byId('printDish')));
+      var p=all('#listBody .mb-print-only').map(function(e){return disp(e)!=='none'?e.textContent:'';});
+      ok('lprint: menu carries the Printed line',/^Printed [A-Z][a-z]{2} \d{1,2}, \d{4} · costs at that day's prices$/.test(p[0]),p[0]);
+      printMode(false);
+      ok('lprint: print-only lines are hidden on screen',all('.mb-print-only').every(function(e){return disp(e)==='none';})&&disp(byId('printDish'))==='none');
+      set('filter','squash');click(byId('droppedToggle'));set('filter','');
+    });
+    step(function(){
+      set('filter','a');printMode(true);
+      var t=all('#listBody .mb-print-only').filter(function(e){return disp(e)!=='none';}).map(function(e){return e.textContent;});
+      ok('lprint: filtered: the filter line prints',t.indexOf('Showing 6 of 11 drafts — filter: a')>-1,JSON.stringify(t));
+      var mr=rowNamed('Old Meatloaf'),dw=mr&&mr.querySelector('.mb-print-only');
+      ok('lprint: a dropped row prints the word Dropped',dw&&dw.textContent==='Dropped'&&disp(dw)!=='none');
+      printMode(false);set('filter','');
+      click(rowNamed('Recipe Test'));
+    });
+    step(function(){
+      ok('lprint: the dish screen sets the body class',document.body.classList.contains('mb-dish-open'));
+      set('dNotes','Plate on the small board.');set('dPrice','3');
+    });
+    step(function(){
+      printMode(true);
+      ok('lprint: dish open: #printDish prints, #app does not',disp(byId('printDish'))!=='none'&&disp(byId('app'))==='none',disp(byId('app'))+'/'+disp(byId('printDish')));
+      var pt=byId('printDish').textContent;
+      ok('lprint: the printed dish: name and as-typed meta',/^Recipe Test/.test(pt)&&/Idea · makes 1 plate · menu price \$3\.00 · target 26–28%/.test(pt),pt.slice(0,120));
+      ok('lprint: every mark is a word',/your estimate/.test(pt)&&/recipe deleted — relink/.test(pt)&&/recipe renamed/.test(pt)&&/house recipe/.test(pt),pt);
+      ok('lprint: the total, Not saved yet, Notes, Printed line',/At least \$0\.60 a plate/.test(pt)&&/Menu price \$3\.00 → at least 20\.0% · not judged yet \(2 lines not costed\)/.test(pt)&&/Suggested at least \$2\.50/.test(pt)&&/Not saved yet/.test(pt)&&/NotesPlate on the small board\./.test(pt)&&/Printed [A-Z][a-z]{2} \d+, \d{4} · costs at that day's prices$/.test(pt),pt);
+      ok('lprint: no taps or links in the printed copy',!byId('printDish').querySelector('[onclick],[data-id],a[href],button'));
+      printMode(false);
+      closeDish(true);
+    });
+    step(function(){
+      ok('lprint: closing the dish drops the body class',!document.body.classList.contains('mb-dish-open'));
+      printMode(true);ok('lprint: after closing, the menu prints again',disp(byId('app'))!=='none'&&disp(byId('printDish'))==='none');printMode(false);
+      H.printed=0;window.print=function(){H.printed++;};var n=H.reqs.length;click(byId('printMenu'));
+      setTimeout(function(){ok('lprint: Print the menu prints, no request',H.printed===1&&H.reqs.length===n);},80);
+      return 150;
+    });
+    step(function(){ok('lprint: both Print buttons are 44px or taller and locked with the rest',LOCK_IDS.indexOf('printMenu')>-1&&LOCK_IDS.indexOf('printDishBtn')>-1&&byId('printMenu').getBoundingClientRect().height>=44);});
   }
   if(S==='llost3'){
     var gid=null,rid=null;
@@ -1458,6 +1681,34 @@ BREAKS = [
      "if(e!=null&&(isNaN(e)||!(e>0)))", "if(e!=null&&(isNaN(e)||e<0))", "lrecipe"),
     ("a recipe is pre-selected on a single match",
      "    if(r.r){h+=", "    if(r.r){if(ws.length&&!pick)setPickVars({kind:'recipe',id:r.r.id});h+=", "lrecipe"),
+    # Slice 4
+    ("the verdict compares the raw %",
+     "var v=verdictOf(out.shown,low,high);", "var v=verdictOf(t.perPlate/price*100,low,high);", "lnum"),
+    ("the suggestion ignores the shown %",
+     "function shownPct(plate,price){return Math.round(plate/price*1000)/10;}",
+     "function shownPct(plate,price){return arguments.callee.caller===verdictOf||arguments.callee.caller===judge?Math.round(plate/price*1000)/10:plate/price*100;}", "lnum"),
+    ("an unfinished dish is judged under or in range",
+     "out.verdict=t.atLeast?(v==='over'?'over':null):v;", "out.verdict=v;", "lnum"),
+    ("an unfinished dish shows a range, not one floor",
+     "if(tgtOk)out.suggest=t.atLeast?floorText(t.perPlate,high):", "if(tgtOk)out.suggest=false?0:", "lnum"),
+    ("a nothing-costed dish shows $0.00 / 0.0% / a $0.00 suggestion",
+     "var out={nothing:!t.lines||!t.costed,", "var out={nothing:!t.lines,", "lnum"),
+    ("the dish screen's % follows the saved price",
+     "judge(t,v.priceOk?v.price:NaN,", "judge(t,v.priceOk?Number(findDraft(curId).menu_price):NaN,", "ltype"),
+    ("the list follows typed, unsaved values",
+     "var P=d.menu_price!=null?money(d.menu_price):'no menu price yet';",
+     "if(curId===d.id){var tv=typedDish();d=Object.assign({},d,{menu_price:tv.priceOk?tv.price:d.menu_price});}var P=d.menu_price!=null?money(d.menu_price):'no menu price yet';", "ltype"),
+    ("the list is not redrawn when the lines load",
+     "renderDishLines();render();if(ln)renderPick();", "renderDishLines();if(ln)renderPick();", "lrows"),
+    ("printing with the dish open prints the list",
+     "document.body.classList.add('mb-dish-open');", "", "lprint"),
+    ("a dropped row prints with no status word",
+     "'<div class=\"mb-print-only uc\">Dropped</div><button", "'<button", "lprint"),
+    ("typing in a box sends a request",
+     "function dishEdited(){renderDishLines();renderPrintDish();}",
+     "function dishEdited(){renderDishLines();renderPrintDish();api('GET','menu_drafts','location=eq.'+LOCATION,null,function(){});}", "ltype"),
+    ("the suggested range is rounded outward",
+     "  if(lo<=hi)return {lo:lo,hi:hi,cents:false};", "  if(lo<=hi)return {lo:lo-50,hi:hi+50,cents:false};", "lnum"),
 ]
 
 
@@ -1560,7 +1811,7 @@ def main():
         print("menu builder guard: %d failure(s) of %d assertions\n" % (len(fails), total))
         for x in fails:
             print("  " + x)
-        print("\nsee docs/menu-builder.md, Slices 1, 2 and 3")
+        print("\nsee docs/menu-builder.md, Slices 1 to 4")
         return 1
     print("menu builder guard: clean (%d assertions, %d scenarios, %d deliberate breaks caught, %s)" % (total, len(scens), 0 if os.environ.get("ONLY") else len(BREAKS), PAGE))
     return 0
