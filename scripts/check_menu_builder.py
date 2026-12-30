@@ -49,7 +49,9 @@ SCENARIOS = ("gate", "empty", "loadfail", "list", "create", "createlost",
              "lsql", "ldone", "lguess", "lrecipe", "lestimate", "lrdel", "lrfail",
              "llink", "lswitch", "lmix", "llost3",
              # Slice 4: the numbers
-             "lnum", "ltype", "lrows", "lnoload", "lprint")
+             "lnum", "ltype", "lrows", "lnoload", "lprint",
+             # Slice 4b: Download for Excel
+             "lxlsx", "lxfail", "lxwait")
 
 
 def find_chrome():
@@ -182,6 +184,14 @@ LINES += [
 EXTRA_DRAFTS = [d(10, "Batch Soup", "idea", None, 4), d(11, "Seasoning", "idea"),
                 d(12, "Guess Test", "idea"), d(13, "Recipe Test", "idea"), d(14, "Mix", "idea", None, 4)]
 
+# Slice 4b: two dishes only the lxlsx scenario sees (so no old assertion moves).
+# E1: the 28.0% edge (4.206 / 15 = 28.04%), a newline in the notes.
+# E2: a name and a line name that look like formulas; nothing costed.
+XLSX_DRAFTS = [d(15, "Nonna's Ragù", "ready", 15, notes="First line\nsecond line"),
+               d(16, "=SUM(1)", "idea")]
+XLSX_LINES = [ln(81, 15, 1, own="Ragù base", qty=1, unit="each", gq=1, gu="each", gp=4.206),
+              ln(82, 16, 1, own="=1+1", skip=True)]
+
 GATE_RE = re.compile(r"window\.location\.replace\('index\.html'\)")
 
 HARNESS = r"""
@@ -194,6 +204,7 @@ HARNESS = r"""
   var T={menu_drafts:(SCEN==='empty'||SCEN==='create'||SCEN==='createlost'||SCEN==='createdrop'||SCEN==='createblind')?[]:FX.drafts,
          menu_draft_lines:SCEN.charAt(0)==='l'&&SCEN!=='list'&&SCEN!=='loadfail'?FX.lines:[],ingredient_costs:FX.costs,order_items:FX.orderItems,Recipes:FX.recipes};
   if(SCEN.charAt(0)==='l'&&SCEN!=='list'&&SCEN!=='loadfail')T.menu_drafts=T.menu_drafts.concat(FX.extraDrafts);
+  if(SCEN==='lxlsx'){T.menu_drafts=T.menu_drafts.concat(FX.xlsxDrafts);T.menu_draft_lines=T.menu_draft_lines.concat(FX.xlsxLines);}
   if(SCEN!=='gate')sessionStorage.setItem('boxkitchen_mgr','1');else sessionStorage.removeItem('boxkitchen_mgr');
   window.__h={scen:SCEN,reqs:reqs,fails:[],log:[],tables:T,confirmMsgs:[],confirmReturn:true,refused:[],
     next:[],        /* read fates, in order: 'err' no answer */
@@ -203,7 +214,8 @@ HARNESS = r"""
   if(SCEN==='loadfail')window.__h.next.push('err');
   if(SCEN==='lrfail')window.__h.failRead.Recipes=true;   /* before the page script loads */
   if(SCEN==='lnoload')window.__h.failRead.menu_draft_lines=true;
-  if(SCEN==='lrows')window.__h.failRead.menu_draft_lines='hold';   /* answered when the test says */
+  if(SCEN==='lrows')window.__h.failRead.menu_draft_lines='hold';
+  if(SCEN==='lxwait')window.__h.failRead.menu_draft_lines='hold';   /* answered when the test says */
   function clone(x){return JSON.parse(JSON.stringify(x));}
   function table(u){var m=u.match(/\/rest\/v1\/([A-Za-z_]+)/);return m?m[1]:'';}
   function query(u){var q={},s=u.split('?')[1]||'';s.split('&').forEach(function(kv){var i=kv.indexOf('=');if(i>0)q[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1));});return q;}
@@ -1591,7 +1603,202 @@ RUNNER = r"""
       setTimeout(function(){ok('lprint: Print the menu prints, no request',H.printed===1&&H.reqs.length===n);},80);
       return 150;
     });
+    /* kitchen.css's print block hides .link-btn; a file:// page cannot read that
+       sheet's rules, so: the same classes as Print the menu, and no page rule
+       that shows it on paper (static_checks reads kitchen.css itself) */
+    step(function(){printMode(true);ok('lprint: Download for Excel is a link-btn like Print the menu, and no page print rule shows it',byId('xlsxBtn').className===byId('printMenu').className&&/\blink-btn\b/.test(byId('xlsxBtn').className)&&disp(byId('xlsxBtn'))===disp(byId('printMenu')),byId('xlsxBtn').className);printMode(false);});
     step(function(){ok('lprint: both Print buttons are 44px or taller and locked with the rest',LOCK_IDS.indexOf('printMenu')>-1&&LOCK_IDS.indexOf('printDishBtn')>-1&&byId('printMenu').getBoundingClientRect().height>=44);});
+  }
+  if(S==='lxlsx'){
+    /* Slice 4b: the file, cell by cell, against MENU-SLICE-4B-TICKET's fixtures
+       table. Money and % are numbers with a format; empty is no cell at all. */
+    var got=[],tries=0,MON='$#,##0.00',PC='0.0%';
+    function waitLib(){if(!got.length&&tries++<200){steps.unshift(waitLib);return 50;}}
+    function tags(){return all('script[src]').filter(function(x){return /xlsx/.test(x.getAttribute('src'));}).length;}
+    function cellAt(ws,r,c){return ws[XLSX.utils.encode_cell({r:r,c:c})];}
+    function rowOf(ws,r,n){var a=[];for(var c=0;c<n;c++)a.push(cellAt(ws,r,c));return a;}
+    function lastRow(ws){return XLSX.utils.decode_range(ws['!ref']).e.r;}
+    function mon(x){return x==null?{e:1}:{t:'n',v:x,z:MON};}
+    function pct(x){return x==null?{e:1}:{t:'n',v:x,z:PC};}
+    function S_(x){return x==null?{e:1}:{t:'s',v:x};}
+    function N(x){return x==null?{e:1}:{t:'n',v:x};}
+    function same(cell,w){
+      if(w.e)return !cell;
+      if(!cell||cell.t!==w.t||cell.f)return false;
+      if(w.t==='n'?Math.abs(cell.v-w.v)>1e-9:cell.v!==w.v)return false;
+      if(w.z!==undefined&&cell.z!==w.z)return false;
+      if(w.z===undefined&&cell.z!==undefined&&cell.z!=='General')return false;
+      return true;
+    }
+    function show(cell){return cell?JSON.stringify({t:cell.t,v:cell.v,z:cell.z,f:cell.f}):'(empty)';}
+    function checkRow(tag,cells,want){
+      var bad=[];want.forEach(function(w,i){if(!same(cells[i],w))bad.push('col '+i+' '+show(cells[i])+' want '+JSON.stringify(w));});
+      ok(tag,!bad.length,bad.join(' | '));
+    }
+    step(function(){
+      ok('lxlsx: not loaded on open: no xlsx script tag, XLSX undefined',typeof XLSX==='undefined'&&tags()===0);
+      window.saveBook=function(wb,name){got.push({wb:wb,name:name});};
+      /* the server never sends a hidden line; put one in memory anyway, so the
+         file is proved to take only linesOf()'s active lines */
+      lines.push(JSON.parse(JSON.stringify(T.menu_draft_lines.filter(function(l){return l.active===false;})[0])));
+      H.n0=H.reqs.length;click(byId('xlsxBtn'));
+      ok('lxlsx: the button reads Preparing… while it loads',byId('xlsxBtn').textContent==='Preparing…',byId('xlsxBtn').textContent);
+      click(byId('xlsxBtn'));
+      ok('lxlsx: a double tap adds no second tag',tags()===1,tags());
+    });
+    step(waitLib);
+    step(function(){
+      ok('lxlsx: the library loaded on the tap',typeof XLSX!=='undefined');
+      ok('lxlsx: one file captured from a double tap, one tag, toast',got.length===1&&tags()===1&&/Excel downloaded/.test(toast())&&!toastIsError(),got.length+'/'+tags()+'/'+toast());
+      ok('lxlsx: the button reads Download for Excel again',byId('xlsxBtn').textContent==='Download for Excel'&&!byId('xlsxBtn').disabled);
+      var f=got[0],now=new Date(),FULL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+      ok('lxlsx: file name carries the day',f.name==='Tempest_Menu_Builder_'+FULL[now.getMonth()]+'_'+now.getDate()+'_'+now.getFullYear()+'.xlsx',f.name);
+      ok('lxlsx: two sheets, Menu then Lines',JSON.stringify(f.wb.SheetNames)==='["Menu","Lines"]',JSON.stringify(f.wb.SheetNames));
+      var M=f.wb.Sheets.Menu,L=f.wb.Sheets.Lines,day=printedText().replace(/^Printed /,'').replace(/ · .*$/,'');
+      checkRow('lxlsx: Menu top rows',[cellAt(M,0,0),cellAt(M,1,0),cellAt(M,2,0),cellAt(M,3,0)],
+        [S_('Tempest · Menu Builder — every draft dish'),S_('Downloaded '+day+' · costs at that day\'s prices'),S_('15 dishes, 2 dropped'),{e:1}]);
+      checkRow('lxlsx: Menu header',rowOf(M,4,15),['Dish','Status','Makes (plates)','Menu price','Target','Cost is','Plate cost','Batch cost','Food cost %','Verdict','Suggested price','Lines','Not costed','Includes','Notes'].map(S_));
+      var W={
+        'Winter Squash Melt':['Testing',1,14,'complete',5.5,5.5,0.393,'over','$20.00–$21.00',5,0,null,null],
+        'Beet Salad':['Testing',1,11.5,'at least',1.5,1.5,0.13,'not judged yet','at least $5.50',7,6,null,null],
+        'Batch Soup':['Idea',4,null,'complete',1.25,5,null,'no menu price yet','$4.50',2,0,null,null],
+        'Seasoning':['Idea',1,null,'complete',0.02,0.02,null,'no menu price yet','no price lands in 26–28%',3,0,null,null],
+        'Guess Test':['Idea',1,null,'at least',5.53,5.53,null,'no menu price yet','at least $20.00',7,2,'3 guesses',null],
+        'Recipe Test':['Idea',1,null,'at least',0.6,0.6,null,'no menu price yet','at least $2.50',4,2,'2 estimates',null],
+        'Mix':['Idea',4,null,'complete',1.75,7,null,'no menu price yet','$6.50',5,0,'1 guess, 2 estimates',null],
+        "Nonna's Ragù":['Ready',1,15,'complete',4.21,4.21,0.28,'in range','$15.00–$16.00',1,0,'1 guess','First line\nsecond line'],
+        '=SUM(1)':['Idea',1,null,'nothing costed yet',null,null,null,null,null,1,0,null,null],
+        'Pork Belly Bao':['Idea',1,null,'no lines yet',null,null,null,null,null,0,0,null,null],
+        'chicken & Dumpling':['Ready',1,12,'no lines yet',null,null,null,null,null,0,0,null,null],
+        'Zucchini Fritter':['Ready',1,9,'no lines yet',null,null,null,null,null,0,0,null,null],
+        'Apple Galette':['Idea',8,null,'no lines yet',null,null,null,null,null,0,0,null,null],
+        'Old Meatloaf':['Dropped',1,13,'no lines yet',null,null,null,null,null,0,0,null,null],
+        'Fish <b>Taco</b>':['Dropped',1,null,'no lines yet',null,null,null,null,null,0,0,null,null]};
+      var tp=T.menu_drafts.filter(function(x){return x.location==='Tempest';});
+      var order=tp.filter(function(x){return x.status!=='dropped';}).sort(byMenu).concat(tp.filter(function(x){return x.status==='dropped';}).sort(byMenu)).map(function(x){return x.name;});
+      var seen=[];for(var r=5;r<=lastRow(M);r++){var c0=cellAt(M,r,0);seen.push(c0?c0.v:null);}
+      ok('lxlsx: Menu rows: every Tempest dish, live by the screen order, then dropped',JSON.stringify(seen)===JSON.stringify(order)&&seen.length===15,JSON.stringify(seen));
+      ok('lxlsx: the Showdown dish is not in the file',seen.indexOf('Showdown Burger')<0);
+      seen.forEach(function(nm,i){
+        var w=W[nm];if(!w){ok('lxlsx: unexpected dish '+nm,false);return;}
+        checkRow('lxlsx: Menu row '+nm,rowOf(M,5+i,15),[S_(nm),S_(w[0]),N(w[1]),mon(w[2]),S_('26–28%'),S_(w[3]),mon(w[4]),mon(w[5]),pct(w[6]),S_(w[7]),S_(w[8]),N(w[9]),N(w[10]),S_(w[11]),S_(w[12])]);
+      });
+      checkRow('lxlsx: Lines top rows',[cellAt(L,0,0),cellAt(L,1,0),cellAt(L,2,0),cellAt(L,3,0)],
+        [S_('Tempest · Menu Builder — every line of every dish'),S_('Downloaded '+day+' · costs at that day\'s prices'),
+         S_('Each cost is rounded to the cent, as on the page. A dish\'s plate cost adds the unrounded costs, so adding up this column can be a cent or two off.'),{e:1}]);
+      checkRow('lxlsx: Lines header',rowOf(L,4,11),['Dish','#','Amount','Unit','Line','Kind','Details','Cost','Marked','Not costed because','Note'].map(S_));
+      var LR={};for(var q=5;q<=lastRow(L);q++){var dn=cellAt(L,q,0).v,no=cellAt(L,q,1).v;LR[dn]=LR[dn]||[];LR[dn][no]=rowOf(L,q,11);}
+      var cnt=0;for(var k in LR)cnt+=LR[k].length-1;
+      var act=T.menu_draft_lines.filter(function(l){return l.active!==false&&tp.some(function(x){return x.id===l.draft_id;});}).length;
+      ok('lxlsx: one Lines row per active line (no hidden line)',cnt===act&&cnt===lastRow(L)-4,cnt+' vs '+act);
+      ok('lxlsx: Winter Squash Melt has exactly 5 rows',LR['Winter Squash Melt'].length===6);
+      function lr(tag,dn,no,w){checkRow('lxlsx: Lines '+tag,(LR[dn]||[])[no]||[],w);}
+      lr('Winter #1',"Winter Squash Melt",1,[S_('Winter Squash Melt'),N(1),N(6),S_('oz'),S_('Shredded jack cheese'),S_('price list'),S_('Cooks Produce'),mon(1.5),{e:1},{e:1},S_('grated')]);
+      lr('Winter #5',"Winter Squash Melt",5,[S_('Winter Squash Melt'),N(5),{e:1},{e:1},S_('Salt to taste'),S_('skipped'),{e:1},{e:1},{e:1},S_('not costed on purpose'),{e:1}]);
+      lr('Beet #6',"Beet Salad",6,[S_('Beet Salad'),N(6),N(1),S_('tbsp'),S_('Toasted sesame oil'),S_('price list'),null,{e:1},{e:1},S_('renamed — linked as Sesame oil, now Toasted sesame oil — check'),{e:1}].map(function(x){return x||{t:'s',v:(LR['Beet Salad'][6][6]||{}).v};}));
+      lr('Beet #7',"Beet Salad",7,[S_('Beet Salad'),N(7),N(1),S_('oz'),S_('Saffron'),S_('price list'),null,{e:1},{e:1},S_('no price yet'),{e:1}].map(function(x){return x||{t:'s',v:(LR['Beet Salad'][7][6]||{}).v};}));
+      [1,2,3].forEach(function(i){lr('Seasoning #'+i,'Seasoning',i,[S_('Seasoning'),N(i),N(1.5),S_('g'),S_('Kosher salt'),S_('price list'),S_('Birite'),mon(0.01),{e:1},{e:1},{e:1}]);});
+      lr('Guess #1','Guess Test',1,[S_('Guess Test'),N(1),N(1),S_('oz'),S_('Butter guess'),S_('guess'),S_('guessed $14.00 for 1 lb'),mon(0.88),S_('GUESS'),{e:1},{e:1}]);
+      lr('Guess #3','Guess Test',3,[S_('Guess Test'),N(3),N(3),S_('oz'),S_('Parm guess'),S_('guess'),S_('guessed $54.05 for 10 lb'),mon(1.01),S_('GUESS'),{e:1},{e:1}]);
+      lr('Guess #5','Guess Test',5,[S_('Guess Test'),N(5),N(1),S_('tsp'),S_('Mystery spice'),S_('guess'),{e:1},{e:1},{e:1},S_('no guess yet'),{e:1}]);
+      ok('lxlsx: Lines Guess #6 note',(LR['Guess Test'][6][10]||{}).v==='spooned');
+      lr('Recipe #2','Recipe Test',2,[S_('Recipe Test'),N(2),N(1),S_('oz'),S_('Gone Sauce'),S_('house recipe'),{e:1},{e:1},{e:1},S_('recipe deleted — relink'),{e:1}]);
+      lr('Recipe #4','Recipe Test',4,[S_('Recipe Test'),N(4),N(1),S_('oz'),S_('Old Pesto'),S_('house recipe'),S_('archived'),mon(0.2),S_('your estimate'),{e:1},{e:1}]);
+      lr("Nonna's #1","Nonna's Ragù",1,[S_("Nonna's Ragù"),N(1),N(1),S_('each'),S_('Ragù base'),S_('guess'),S_('guessed $4.21 for 1 each'),mon(4.21),S_('GUESS'),{e:1},{e:1}]);
+      lr('=SUM(1) #1','=SUM(1)',1,[S_('=SUM(1)'),N(1),{e:1},{e:1},S_('=1+1'),S_('skipped'),{e:1},{e:1},{e:1},S_('not costed on purpose'),{e:1}]);
+      /* every other line: its words are the dish screen's own */
+      var mism=[];
+      tp.forEach(function(x){linesOf(x.id).forEach(function(l,i){
+        var row=LR[x.name][i+1],s=lineState(l);
+        if(row[4].v!==lineName(l))mism.push(x.name+' #'+(i+1)+' name');
+        if(s.kind==='costed'?!(row[7]&&row[7].v===Number(fmtMoney(s.res.cost).replace(/[$,]/g,''))):!!row[7])mism.push(x.name+' #'+(i+1)+' cost');
+        if(s.kind!=='costed'&&!(row[9]&&('<span class="mb-why">'+esc(row[9].v)+'</span>'===whyHtml(s)||/no price yet/.test(row[9].v))))mism.push(x.name+' #'+(i+1)+' why');
+      });});
+      ok('lxlsx: every line row says what its dish-screen row says',!mism.length,mism.join(', '));
+      var anyF=[];[M,L].forEach(function(ws){for(var a in ws)if(a.charAt(0)!=='!'&&ws[a].f)anyF.push(a);});
+      ok('lxlsx: no cell anywhere is a formula',!anyF.length,anyF.join(','));
+      /* the sameness: every dish's cells are the page's own numbers */
+      var sm=[];
+      seen.forEach(function(nm,i){
+        var x=tp.filter(function(y){return y.name===nm;})[0],t=dishTotal(x,linesOf(x.id));
+        var j=judge(t,x.menu_price!=null?Number(x.menu_price):null,Number(x.target_low),Number(x.target_high));
+        var pc=cellAt(M,5+i,6),pp=cellAt(M,5+i,8);
+        if(!j.nothing&&!(pc&&fmtMoney(pc.v)===fmtMoney(t.perPlate)))sm.push(nm+' plate');
+        if(typeof j.shown==='number'&&!(pp&&Math.round(pp.v*1000)/10===j.shown))sm.push(nm+' %');
+      });
+      ok('lxlsx: every plate cost and % reads as the page',!sm.length,sm.join(', '));
+      /* the round trip: what a spreadsheet app will read */
+      var rb=XLSX.read(XLSX.write(f.wb,{bookType:'xlsx',type:'array'}),{type:'array',cellNF:true}),RM=rb.Sheets.Menu,RL=rb.Sheets.Lines;
+      function findCell(ws,v){for(var a in ws)if(a.charAt(0)!=='!'&&ws[a].v===v)return ws[a];return null;}
+      var e2=findCell(RM,'=SUM(1)'),e3=findCell(RL,'=1+1'),ft=findCell(RM,'Fish <b>Taco</b>');
+      ok('lxlsx: round trip: =SUM(1) and =1+1 are text, no formula',e2&&e2.t==='s'&&!e2.f&&e3&&e3.t==='s'&&!e3.f);
+      var rf=[];[RM,RL].forEach(function(ws){for(var a in ws)if(a.charAt(0)!=='!'&&ws[a].f)rf.push(a);});
+      ok('lxlsx: round trip: no cell has a formula',!rf.length,rf.join(','));
+      ok('lxlsx: round trip: Fish <b>Taco</b> reads as typed',!!ft&&!findCell(RM,'Fish &lt;b&gt;Taco&lt;/b&gt;'));
+      var wr=seen.indexOf('Winter Squash Melt')+5,mc=RM[XLSX.utils.encode_cell({r:wr,c:6})],pcl=RM[XLSX.utils.encode_cell({r:wr,c:8})];
+      ok('lxlsx: round trip: money is a number with $#,##0.00',mc&&mc.t==='n'&&mc.z===MON&&mc.v===5.5,show(mc));
+      ok('lxlsx: round trip: the % is a number with 0.0%',pcl&&pcl.t==='n'&&pcl.z===PC,show(pcl));
+      H.first=JSON.stringify(f.wb.Sheets);H.n1=H.reqs.length;
+      set('filter','squash');click(byId('droppedToggle'));
+    });
+    step(function(){click(byId('xlsxBtn'));});
+    step(function(){
+      ok('lxlsx: a second tap: no new tag, a second file',tags()===1&&got.length===2,tags()+'/'+got.length);
+      ok('lxlsx: the file is the same with a filter typed and Show dropped on',got[1]&&JSON.stringify(got[1].wb.Sheets)===H.first);
+      click(byId('droppedToggle'));set('filter','');click(byId('xlsxBtn'));
+    });
+    step(function(){
+      ok('lxlsx: and the same with no filter and Show dropped off',got.length===3&&JSON.stringify(got[2].wb.Sheets)===H.first);
+      ok('lxlsx: no request at all during any of it',H.reqs.length===H.n0,H.reqs.length+' vs '+H.n0);
+    });
+  }
+  if(S==='lxfail'){
+    var gotF=[],triesF=0;
+    function tagsF(){return all('script[src]').filter(function(x){return /xlsx|missing/.test(x.getAttribute('src'));}).length;}
+    function waitF(){if(byId('xlsxBtn').textContent==='Preparing…'&&triesF++<200){steps.unshift(waitF);return 50;}}
+    function waitG(){if(!gotF.length&&triesF++<200){steps.unshift(waitG);return 50;}}
+    step(function(){
+      window.saveBook=function(wb,name){gotF.push(name);};
+      XLSX_SRC='vendor/missing-xlsx.js';
+      var threw=null;try{click(byId('xlsxBtn'));}catch(e){threw=e.message;}
+      ok('lxfail: the tap does not throw',threw===null,threw);
+    });
+    step(waitF);
+    step(function(){
+      ok('lxfail: the toast says the download could not load',/Could not load the download\. Check the signal and try again\./.test(toast())&&toastIsError(),toast());
+      ok('lxfail: the button reads Download for Excel and is enabled',byId('xlsxBtn').textContent==='Download for Excel'&&!byId('xlsxBtn').disabled,byId('xlsxBtn').textContent);
+      ok('lxfail: no tag left behind, nothing captured',tagsF()===0&&gotF.length===0,tagsF()+'/'+gotF.length);
+      XLSX_SRC='vendor/xlsx.full.min.js';triesF=0;click(byId('xlsxBtn'));
+    });
+    step(waitG);
+    step(function(){
+      ok('lxfail: pointed back, the next tap makes one file',gotF.length===1&&/Excel downloaded/.test(toast()),gotF.length+'/'+toast());
+      click(rowNamed('Pork Belly Bao'));
+    });
+    step(function(){set('dName','Pork Belly Bao 2');H.nextWrite.push('defer');click(byId('dSave'));});
+    step(function(){
+      ok('lxfail: busy: with a save in flight the button is disabled',byId('xlsxBtn').disabled===true&&busy===true);
+      H.releaseDeferred();
+    });
+    step(function(){ok('lxfail: after the save the button is enabled again',!byId('xlsxBtn').disabled);});
+  }
+  if(S==='lxwait'){
+    var gotW=[];
+    function tagsW(){return all('script[src]').filter(function(x){return /xlsx/.test(x.getAttribute('src'));}).length;}
+    step(function(){
+      window.saveBook=function(wb,name){gotW.push(name);};
+      ok('lxwait: lines are still loading',!linesLoaded);
+      click(byId('xlsxBtn'));
+      ok('lxwait: lines held: Still working out the costs',toast()==='⚠ Still working out the costs — try again in a moment.'&&toastIsError(),toast());
+      ok('lxwait: lines held: no tag, nothing captured',tagsW()===0&&gotW.length===0&&byId('xlsxBtn').textContent==='Download for Excel');
+      H.failRead.menu_draft_lines=true;load();
+    });
+    step(function(){
+      ok('lxwait: lines failed',linesError===true);
+      click(byId('xlsxBtn'));
+      ok('lxwait: lines failed: The costs could not load',toast()==='⚠ The costs could not load. Check the signal, reload the page, then try again.'&&toastIsError(),toast());
+      ok('lxwait: lines failed: no tag, nothing captured',tagsW()===0&&gotW.length===0);
+    });
   }
   if(S==='llost3'){
     var gid=null,rid=null;
@@ -1638,7 +1845,8 @@ def build_page():
         sys.exit("check_menu_builder: could not find the page script in " + PAGE)
     src = src.replace(marker, HARNESS.replace("__FIXTURES__", json.dumps(
         {"drafts": DRAFTS, "lines": LINES, "costs": COSTS, "orderItems": ORDER_ITEMS,
-         "extraDrafts": EXTRA_DRAFTS, "recipes": RECIPES})) + marker, 1)
+         "extraDrafts": EXTRA_DRAFTS, "recipes": RECIPES,
+         "xlsxDrafts": XLSX_DRAFTS, "xlsxLines": XLSX_LINES})) + marker, 1)
     src = re.sub(r'<link rel="preconnect"[^>]*>\s*', '', src)
     src = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\s*', '', src)
     return src.replace("</body>", RUNNER + "</body>", 1)
@@ -1712,6 +1920,44 @@ BREAKS = [
 ]
 
 
+# Slice 4b: Download for Excel. Each must be caught.
+BREAKS += [
+    ("a not-costed line's Cost written as 0",
+     "costed?moneyNum(s.res.cost):null,costed?(k", "costed?moneyNum(s.res.cost):0,costed?(k", "lxlsx"),
+    ("the plate cost written unrounded",
+     "plate=moneyNum(t.perPlate);", "plate=t.perPlate;", "lxlsx"),
+    ("the % written as the raw ratio",
+     "if(typeof j.shown==='number')pct=j.shown/100;", "if(typeof j.shown==='number')pct=t.perPlate/price;", "lxlsx"),
+    ("the file follows the filter",
+     "var live=drafts.filter(function(d){return d.status!=='dropped';}).sort(byMenu);",
+     "var live=drafts.filter(function(d){return d.status!=='dropped'&&hasAll(d.name,words(document.getElementById('filter').value));}).sort(byMenu);", "lxlsx"),
+    ("dropped dishes left out",
+     "var all=live.concat(gone);", "var all=live;", "lxlsx"),
+    ("a hidden line included",
+     "var ls=linesOf(d.id),t=dishTotal(d,ls);",
+     "var ls=lines.filter(function(l){return l.draft_id===d.id;}).sort(function(a,b){return a.position-b.position;}),t=dishTotal(d,ls);", "lxlsx"),
+    ("the library loaded on page open",
+     '<script src="assets/recipe-math.js?v=6"></script>',
+     '<script src="vendor/xlsx.full.min.js"></script><script src="assets/recipe-math.js?v=6"></script>', "lxlsx"),
+    ("a name written as a formula",
+     "    ws['!cols']=cols.map(",
+     "    for(var fa in ws)if(fa.charAt(0)!=='!'&&String(ws[fa].v).charAt(0)==='=')ws[fa].f=String(ws[fa].v).slice(1);\n    ws['!cols']=cols.map(", "lxlsx"),
+    ("money written as text",
+     "function moneyNum(x){return Number(money(x).replace(/[$,]/g,''));}", "function moneyNum(x){return money(x);}", "lxlsx"),
+    ("names written esc()'d",
+     "A.push([String(d.name),", "A.push([esc(d.name),", "lxlsx"),
+    ("the load failure leaves the button on Preparing",
+     "    xlsxLoading=false;btn.textContent='Download for Excel';\n    if(sc.parentNode)",
+     "    xlsxLoading=false;\n    if(sc.parentNode)", "lxfail"),
+    ("a download that sends a request",
+     "function xlsxBuild(){var b=menuBook();",
+     "function xlsxBuild(){api('GET','menu_drafts','location=eq.'+LOCATION+'&select=id',null,function(){});var b=menuBook();", "lxlsx"),
+    ("the button not in LOCK_IDS",
+     "'printDishBtn','xlsxBtn'];", "'printDishBtn'];", "lxfail"),
+    ("a file built while the lines are still loading",
+     "  if(!loaded||!linesLoaded){\n    if(loadError", "  if(false){\n    if(loadError", "lxwait"),
+]
+
 RESULT_RE = re.compile(r'<div id="harnessResults">(.*?)</div>', re.S)
 
 
@@ -1771,6 +2017,14 @@ def static_checks():
     refs = re.findall(r'src="assets/recipe-math\.js\?v=(\d+)"', src)
     if len(refs) != 1:
         fails.append("static: recipe-math.js must be loaded once, with ?v=")
+    css = open(os.path.join(ROOT, "assets", "kitchen.css"), encoding="utf-8").read()
+    pm = css[css.find("@media print"):]
+    if not re.search(r"\.link-btn[^{]*\{[^}]*display:\s*none", pm):
+        fails.append("static: kitchen.css's print block no longer hides .link-btn (Download for Excel would print)")
+    if re.search(r'<script[^>]*src="vendor/xlsx', src):
+        fails.append("static: the page loads the xlsx library on open")
+    if src.count("'vendor/xlsx.full.min.js'") != 1 or not re.search(r"var XLSX_SRC='vendor/xlsx\.full\.min\.js'", src):
+        fails.append("static: XLSX_SRC must hold vendor/xlsx.full.min.js exactly once")
     return fails
 
 
@@ -1786,6 +2040,7 @@ def main():
         with open(path, "w", encoding="utf-8") as f:
             f.write(page)
         shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(td, "assets"))
+        shutil.copytree(os.path.join(ROOT, "vendor"), os.path.join(td, "vendor"))
         for scen in scens:
             res, err = run_scenario(chrome, path, scen)
             if res is None:
