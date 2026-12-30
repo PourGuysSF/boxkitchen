@@ -4,9 +4,11 @@ Status, 2026-12-28: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's p
 his first real dish, *Squash grill cheese*). **Slice 0b shipped** (PR #173). **Slice 2 shipped** (#192,
 lines from the price list) and was **phone-checked 2026-11-23: no box zoomed**. **Slice 3 shipped**
 (#206, `344fbad`, 2026-12-09, guesses and house recipes) and was **phone-checked 2026-12-13: no box
-zoomed**. **Slice 4 built** 2026-12-29 on branch `menu-builder-slice4` (the numbers — see "Slice 4 —
-as built"). The page loads `recipe-math.js?v=6`, main's number (Recipe Costing Slice 6, #209); it
-always follows main's. **Next: Slice 4 merged and checked, then Slice 4b (Download for Excel).**
+zoomed**. **Slice 4 shipped** (#210, `18b2110`, 2026-12-29, the numbers) and was **checked 2026-12-29**
+(iPhone screen, Mac print preview). **Slice 4b built** 2026-12-30 on branch `menu-builder-slice4b`
+(Download for Excel — see "Slice 4b — as built"). The page loads `recipe-math.js?v=6`, main's number
+(Recipe Costing Slice 6, #209); it always follows main's. **Next: Slice 4b merged and checked on the
+Mac, then Slice 5.**
 Recipe Costing's Slice 3 (`lineCost()`) merged as #187. Every row of "Decisions" is Stephen's; the
 design choices made without asking are under "Decided in planning, not asked" so they can be
 overruled. Worktree `~/Developer/boxkitchen-menu`; each slice gets its own branch from `origin/main`.
@@ -286,6 +288,16 @@ The menu view prints as a plain table; a dish prints as its lines and numbers wi
 (GUESS, your estimate, not costed) as a word, never a fill. Every modal is hidden under
 `@media print`.
 
+### Download for Excel *(Stephen, 2026-12-29)*
+
+One **Download for Excel** button on the menu view, beside *Print the menu*. One file, two tabs:
+**Menu** (every dish and its numbers, dropped ones marked) and **Lines** (every line of every dish).
+It holds every dish and every active line whatever the filter box or *Show dropped* says, and only
+saved values. Plain numbers that read exactly as the page does (money to the cent, % to one
+decimal), never a formula: a snapshot of that day, as Flash's download is. Trying prices is done on
+the page. The library (`vendor/xlsx.full.min.js`) loads on the first tap only, never on page open.
+The file opens in Google Sheets, Excel and Numbers.
+
 ---
 
 ## Tables — SQL Stephen runs; nothing is created from a session
@@ -385,7 +397,7 @@ section). If any of these changes in the approved version, this plan changes wit
 
 ## Slices
 
-Eight, small, each reviewable in one sitting (Slice 4b added 2026-12-29). The page stays **unlinked** — reachable only by its
+Nine (0a, 0b, 1, 2, 3, 4, 4b, 5, 6), small, each reviewable in one sitting (Slice 4b added 2026-12-29). The page stays **unlinked** — reachable only by its
 address — until the last one. Every write path is proved against a stubbed `api()` before any phone
 test.
 
@@ -642,12 +654,58 @@ change and no new write: typing, opening a dish, Print and Command-P send no req
   `@media print` rules). Old exact-text assertions updated only as the ticket's ruling 10 allowed.
   A read-only render against live with writes blocked: *Squash grill cheese* reads *$0.69 plate ·
   $11.00 · 6.3% · under* and *Suggested $2.50*; nothing written.
-- **Not yet proved:** the iPhone screen check and the Mac print preview (Step 8, after merge).
+- **Proved after the merge (#210, `18b2110`), 2026-12-29:** Stephen's iPhone screen check and Mac
+  print preview both passed.
 
 ### Slice 4b — Download for Excel *(Stephen, 2026-12-29)*
 
-Its own small slice, right after Slice 4: the menu view and a dish as a spreadsheet, built the way
-Flash's download works. Ticketed after Slice 4 ships and is checked.
+Its own small slice, right after Slice 4. Delivers the **Download for Excel** button on the menu
+view and the one two-tab file described under "Download for Excel" (Stephen's answers of
+2026-12-29: one file with everything, no per-dish download; plain numbers, no formulas). No
+database change, no new request.
+
+**Done when:** every number in the file reads as the page's, to the cent, on fixtures covering every
+line kind, a batch, an unfinished dish, nothing costed, no lines, the 28.0% edge and a dish no price
+lands for, and on the live dish; the file opens in Numbers and Google Sheets; downloading sends no
+request.
+
+### Slice 4b — as built (2026-12-30, branch `menu-builder-slice4b`)
+
+- **The page** (`tempest_menu_builder.html` only; `kitchen.css`, `recipe-math.js` and
+  `vendor/xlsx.full.min.js` untouched): `menuBook()` builds the workbook from what the page already
+  holds, reading only; `saveBook(wb, name)` is the one line that calls `XLSX.writeFile`;
+  `whyWords(s)` holds the reason words that `whyHtml()` and the file share (`whyHtml()`'s output is
+  unchanged); `dayText()` holds the date that `printedText()` and the file share (`printedText()`'s
+  output is unchanged). Every number comes from `dishTotal()`, `judge()` and `lineState()`, the
+  calls the list already makes. A money cell holds `money()`'s text read back as a number; a %
+  cell holds `j.shown / 100`. Something not costed is an empty cell, never 0. Text is the raw
+  value, never `esc()`'d, and a name starting with `=` stays text.
+- **The button:** a `link-btn` after *Print the menu*, inside a new `.mb-actions` wrapper
+  (`#app .subrow` wraps, so on a phone both buttons drop together under the count); 44px; in
+  `LOCK_IDS`. The library loads on the first tap from `XLSX_SRC`; *Preparing…* while it loads; a
+  flag ignores taps meanwhile. The toasts: *Excel downloaded* · *Still working out the costs — try
+  again in a moment.* · *The costs could not load. Check the signal, reload the page, then try
+  again.* · *Could not load the download. Check the signal and try again.*
+- **File name:** `Tempest_Menu_Builder_<Month>_<D>_<YYYY>.xlsx`.
+- **Proved** (`scripts/check_menu_builder.py`, which now copies `vendor/` beside `assets/`; CI also
+  runs on `vendor/**`): `lxlsx` asserts every Menu row of the ticket's fixtures table and every
+  bound Lines row (value, type, format, empty), with two dishes of its own (*Nonna's Ragù*, the
+  28.0% edge; *=SUM(1)*). It also proves: not loaded on open; one tag and one file from a double
+  tap; a second file with no new tag; the same file whatever the filter and *Show dropped*; no
+  request at all; a round trip through `XLSX.write` / `XLSX.read` with no formula anywhere; every
+  plate cost and % equal to the page's. A hidden line is pushed into memory so the file is proved
+  to take `linesOf()`'s lines only. `lxfail`: a missing library gives the toast, the button
+  back, no tag left, no file; pointed back, one file; with a save in flight the button is
+  disabled. `lxwait`: lines held and lines failed each give their toast and no file. `lprint`:
+  the button has *Print the menu*'s classes. A static check confirms that `kitchen.css`'s print
+  block hides `.link-btn`; a file:// page can't read that sheet's rules, so the test checks it
+  this way. Static checks also confirm the library is never loaded on open and `XLSX_SRC` holds its
+  path once. 14 new deliberate breaks, all caught (38 in all). 805 assertions, 42 scenarios;
+  `check_recipe_math.py` and `check_styling.py` clean, `FS_REGISTER` unchanged. Two real files read
+  with openpyxl: the fixture workbook, and a read-only render against live with writes blocked (no
+  write attempted). *Squash grill cheese* reads *$11.00 · complete · $0.69 · $0.69 · 6.3% · under ·
+  $2.50 · 1 guess, 1 estimate*; every cell `s` or `n`, none a formula.
+- **Not yet proved:** the file opening in Numbers and Google Sheets on Stephen's Mac (after merge).
 
 ### Slice 5 — Hook up to Recipe Costing · waits on the costing plan's Slices 4–6 being live
 

@@ -140,6 +140,10 @@
   /* used by: Slice 4 print - the two Print buttons, print-only lines, #printDish */
   .mb-print{min-height:44px;margin-top:12px}
   .subrow .mb-print{margin-top:0}
+  /* used by: Slice 4b - Print the menu and Download for Excel, side by side;
+     on a phone they drop together under the count */
+  #app .subrow{flex-wrap:wrap;gap:8px}
+  .mb-actions{display:flex;gap:8px;margin-left:auto}
   .mb-print-only,#printDish{display:none}
   #printDish{padding:20px}
   #printDish h2{font-size:1.3rem;margin-bottom:4px}
@@ -187,7 +191,10 @@
   </div>
   <div class="subrow">
     <div class="count-tag" id="countTag">—</div>
-    <button class="link-btn mb-print" id="printMenu" onclick="printPage()">Print the menu</button>
+    <div class="mb-actions">
+      <button class="link-btn mb-print" id="printMenu" onclick="printPage()">Print the menu</button>
+      <button class="link-btn mb-print" id="xlsxBtn" onclick="downloadExcel()">Download for Excel</button>
+    </div>
   </div>
 </div>
 
@@ -516,7 +523,7 @@ function rowTap(el){if(busy)return;openDish(el.getAttribute('data-id'));}
 /* ---- one write at a time ---- */
 var LOCK_IDS=['newName','newCancel','newSave','dName','dPlates','dPrice','dLow','dHigh','dNotes','dBack','dSave','newBtn',
   'addLine','pickFilter','pickChange','lnOwn','lnQty','lnUnit','lnNote','lnSkip','lnRemove','lnCancel','lnSave',
-  'lnGName','lnGPrice','lnGQty','lnGUnit','lnGuess','lnLinkReal','lnEst','printMenu','printDishBtn'];
+  'lnGName','lnGPrice','lnGQty','lnGUnit','lnGuess','lnLinkReal','lnEst','printMenu','printDishBtn','xlsxBtn'];
 function setBusy(on){
   busy=on;
   for(var i=0;i<LOCK_IDS.length;i++)document.getElementById(LOCK_IDS[i]).disabled=on;
@@ -860,24 +867,29 @@ function lineName(l){
   return c?nameOf(c):(l.linked_name||'(unknown item)');
 }
 function amountText(l){return l.qty!=null?fmtAmount(l.qty)+(l.unit?' '+l.unit:''):'';}
+/* A reason in plain words (the screen's, without the Price link): the dish
+   screen and the Excel file both read this. */
+function whyWords(s){
+  switch(s.kind){
+    case 'skip':return 'not costed on purpose';
+    case 'price retired':return 'price retired — relink';
+    case 'renamed':return 'renamed — linked as '+s.was+', now '+s.now+' — check';
+    case 'needs a conversion':return 'needs a conversion — type the amount in '+convWords(s.cost);
+    case 'no price yet':return 'no price yet';
+    case 'no amount':return 'no amount';
+    case 'no guess yet':return 'no guess yet';
+    case 'guess mismatch':return 'type the guess and the amount in the same kind of measure';
+    case 'recipe deleted':return 'recipe deleted — relink';
+    case 'recipe renamed':return 'recipe renamed — linked as '+s.was+', now '+s.now+' — check';
+    case 'no estimate yet':return 'no estimate yet';
+    default:return s.kind;
+  }
+}
 /* A reason in words, on the highlighter. */
 function whyHtml(s){
-  var w;
-  switch(s.kind){
-    case 'skip':return '<span class="mb-why">not costed on purpose</span>';
-    case 'price retired':w='price retired — relink';break;
-    case 'renamed':w='renamed — linked as '+s.was+', now '+s.now+' — check';break;
-    case 'needs a conversion':w='needs a conversion — type the amount in '+convWords(s.cost);break;
-    case 'no price yet':return '<span class="mb-why">no price yet · <a href="tempest_costing.html" onclick="event.stopPropagation()">Price →</a></span>';
-    case 'no amount':w='no amount';break;
-    case 'no guess yet':w='no guess yet';break;
-    case 'guess mismatch':w='type the guess and the amount in the same kind of measure';break;
-    case 'recipe deleted':w='recipe deleted — relink';break;
-    case 'recipe renamed':w='recipe renamed — linked as '+s.was+', now '+s.now+' — check';break;
-    case 'no estimate yet':w='no estimate yet';break;
-    default:w=s.kind;
-  }
-  return '<span class="mb-why">'+esc(w)+'</span>';
+  if(s.kind==='skip')return '<span class="mb-why">not costed on purpose</span>';
+  if(s.kind==='no price yet')return '<span class="mb-why">no price yet · <a href="tempest_costing.html" onclick="event.stopPropagation()">Price →</a></span>';
+  return '<span class="mb-why">'+esc(whyWords(s))+'</span>';
 }
 function lineRow(l){
   var s=lineState(l),k=kindOf(l),amt=amountText(l);
@@ -972,9 +984,109 @@ function renderDishLines(){
 /* Slice 4: print. Let go of the focused box, then print, as Inventory does.
    What prints follows what is open (body.mb-dish-open), so Command-P agrees. */
 function printPage(){var a=document.activeElement;if(a&&a.blur)a.blur();setTimeout(function(){window.print();},50);}
+function dayText(d){
+  var M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return M[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear();
+}
 function printedText(){
-  var d=new Date(),M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  return 'Printed '+M[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' · costs at that day\'s prices';
+  return 'Printed '+dayText(new Date())+' · costs at that day\'s prices';
+}
+/* ---- Slice 4b: Download for Excel. One file, two tabs, every dish and every
+   active line whatever the filter, saved values only. Plain numbers, never a
+   formula; every number comes from the calls the list makes (no second sum).
+   Money is the page's money() text read back, so each cell reads to the cent
+   what the screen reads. Something not costed is an empty cell, never 0. ---- */
+function moneyNum(x){return Number(money(x).replace(/[$,]/g,''));}
+function menuBook(){
+  var now=new Date(),MONEY='$#,##0.00',PCT='0.0%';
+  var FULL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var down='Downloaded '+dayText(now)+' · costs at that day\'s prices';
+  var live=drafts.filter(function(d){return d.status!=='dropped';}).sort(byMenu);
+  var gone=drafts.filter(function(d){return d.status==='dropped';}).sort(byMenu);
+  var all=live.concat(gone);
+  var nd=all.length;
+  var A=[['Tempest · Menu Builder — every draft dish'],[down],
+    [nd+(nd===1?' dish':' dishes')+(gone.length?', '+gone.length+' dropped':'')],[],
+    ['Dish','Status','Makes (plates)','Menu price','Target','Cost is','Plate cost','Batch cost','Food cost %','Verdict','Suggested price','Lines','Not costed','Includes','Notes']];
+  var B=[['Tempest · Menu Builder — every line of every dish'],[down],
+    ['Each cost is rounded to the cent, as on the page. A dish\'s plate cost adds the unrounded costs, so adding up this column can be a cent or two off.'],[],
+    ['Dish','#','Amount','Unit','Line','Kind','Details','Cost','Marked','Not costed because','Note']];
+  var aMoney=[],aPct=[],bMoney=[];
+  if(!nd)A.push(['No draft dishes yet.']);
+  all.forEach(function(d){
+    var ls=linesOf(d.id),t=dishTotal(d,ls);
+    var price=d.menu_price!=null?Number(d.menu_price):null;
+    var j=judge(t,price,Number(d.target_low),Number(d.target_high));
+    var costIs=!t.lines?'no lines yet':!t.costed?'nothing costed yet':t.atLeast?'at least':'complete';
+    var plate=null,batch=null,pct=null,verdict=null,sug=null;
+    if(!j.nothing){
+      plate=moneyNum(t.perPlate);batch=moneyNum(t.batch);
+      if(typeof j.shown==='number')pct=j.shown/100;
+      verdict=j.verdict?j.verdict:price==null?'no menu price yet':t.atLeast?'not judged yet':null;
+      sug=j.suggest||null;
+    }
+    var g=t.soft.guesses.length,e=t.soft.estimates.length,inc=[];
+    if(g)inc.push(g+(g===1?' guess':' guesses'));if(e)inc.push(plural(e,'estimate'));
+    var r=A.length;
+    if(price!=null)aMoney.push([r,3]);if(plate!=null)aMoney.push([r,6],[r,7]);if(pct!=null)aPct.push([r,8]);
+    A.push([String(d.name),STATUS_WORD[d.status]||d.status,Number(d.makes_plates)||1,price!=null?moneyNum(price):null,
+      targetText(Number(d.target_low),Number(d.target_high)),costIs,plate,batch,pct,verdict,sug,
+      t.lines,t.notCosted.length,inc.length?inc.join(', '):null,d.notes?String(d.notes):null]);
+    ls.forEach(function(l,i){
+      var s=lineState(l),k=kindOf(l),det=null;
+      if(k==='price'&&s.cost)det=vendorOf(s.cost);
+      else if(k==='guess'&&hasGuess(l))det='guessed '+fmtMoney(Number(l.guess_pack_price))+' for '+fmtAmount(l.guess_pack_qty)+' '+l.guess_pack_unit;
+      else if(k==='recipe'&&s.recipe&&s.recipe.status==='archived')det='archived';
+      var costed=s.kind==='costed',rb=B.length;
+      if(costed)bMoney.push([rb,7]);
+      B.push([String(d.name),i+1,l.qty!=null?Number(l.qty):null,l.unit?String(l.unit):null,lineName(l),
+        {skip:'skipped',recipe:'house recipe',price:'price list',guess:'guess'}[k],det,
+        costed?moneyNum(s.res.cost):null,costed?(k==='guess'?'GUESS':k==='recipe'?'your estimate':null):null,
+        costed?null:whyWords(s),l.note?String(l.note):null]);
+    });
+  });
+  if(B.length===5)B.push(['No lines yet.']);
+  function sheet(aoa,fmts,cols){
+    var ws=XLSX.utils.aoa_to_sheet(aoa),enc=XLSX.utils.encode_cell;
+    fmts.forEach(function(f){f[0].forEach(function(rc){var c=ws[enc({r:rc[0],c:rc[1]})];if(c&&c.t==='n')c.z=f[1];});});
+    ws['!cols']=cols.map(function(w){return {wch:w};});
+    return ws;
+  }
+  var wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,sheet(A,[[aMoney,MONEY],[aPct,PCT]],[28,10,9,11,10,18,11,11,11,18,30,7,11,22,40]),'Menu');
+  XLSX.utils.book_append_sheet(wb,sheet(B,[[bMoney,MONEY]],[28,5,8,8,28,13,34,9,13,40,24]),'Lines');
+  return {wb:wb,name:'Tempest_Menu_Builder_'+FULL[now.getMonth()]+'_'+now.getDate()+'_'+now.getFullYear()+'.xlsx'};
+}
+function saveBook(wb,name){XLSX.writeFile(wb,name);}
+/* The library is fetched on the first tap only, never on page open. */
+var XLSX_SRC='vendor/xlsx.full.min.js',xlsxLoading=false;
+function xlsxReady(){
+  if(!loaded||!linesLoaded){
+    if(loadError||linesError)showToast('The costs could not load. Check the signal, reload the page, then try again.',true,3500);
+    else showToast('Still working out the costs — try again in a moment.',true,3000);
+    return false;
+  }
+  return true;
+}
+function xlsxBuild(){var b=menuBook();saveBook(b.wb,b.name);showToast('Excel downloaded');}
+function downloadExcel(){
+  if(xlsxLoading)return;
+  if(!xlsxReady())return;
+  if(typeof XLSX!=='undefined'){xlsxBuild();return;}
+  xlsxLoading=true;
+  var btn=document.getElementById('xlsxBtn');btn.textContent='Preparing…';
+  var sc=document.createElement('script');sc.src=XLSX_SRC;
+  sc.onload=function(){
+    xlsxLoading=false;btn.textContent='Download for Excel';
+    if(typeof XLSX==='undefined'){sc.onerror();return;}
+    if(xlsxReady())xlsxBuild();
+  };
+  sc.onerror=function(){
+    xlsxLoading=false;btn.textContent='Download for Excel';
+    if(sc.parentNode)sc.parentNode.removeChild(sc);
+    showToast('Could not load the download. Check the signal and try again.',true,3500);
+  };
+  document.head.appendChild(sc);
 }
 /* the dish as typed, rebuilt whenever the dish screen redraws; links and
    taps are stripped so the copy is words only */
