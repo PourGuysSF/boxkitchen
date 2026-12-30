@@ -400,6 +400,95 @@ RECIPE_COSTS += [
 for _n, _i, _w in RECIPE_COSTS:
     _i["yield"] = _i.pop("yield_")
 
+# Slice 6: recipes inside recipes. Synthetic recipes (the live Jang Aioli is archived).
+# Oil is $4 a qt. Aioli (201) is "2 qt oil", made by 2 qt -> $8, $4 a qt.
+OIL = {"901": {"pack_qty": 1, "pack_unit": "qt", "pack_price": 4, "active": True, "name": "Oil"}}
+def LK(rid, text, qty, unit, cost=None, sub=None, name=None, skip=False):
+    return {"recipe_id": rid, "line_text": text, "occurrence": 1, "qty": qty, "unit": unit, "ingredient_cost_id": cost,
+            "sub_recipe_id": sub, "linked_name": name, "skip": skip, "active": True}
+def RCP(i, name, text, status="active"):
+    return {"id": i, "name": name, "ingredients": text, "status": status}
+def YR(rid, q, u, est=False):
+    return dict(Y(q, u, est), recipe_id=rid)
+AIOLI = RCP(201, "Aioli", "2 qt oil")
+OIL_201 = LK(201, "2 qt oil", 2, "qt", cost=901, name="Oil")
+def S6(text, links, recipes, yields, rcs=(), rid=200, depth=None):
+    d = dict(recipeId=rid, text=text, links=links, prices=OIL, conversions=[], recipeConversions=list(rcs),
+             recipes={str(r["id"]): r for r in recipes}, yields=yields)
+    d["yield"] = None
+    if depth is not None:
+        d["depth"] = depth
+    return d
+P4 = LK(200, "4 cup aioli", 4, "cup", sub=201, name="Aioli")
+P8 = LK(200, "8 oz aioli", 8, "oz", sub=201, name="Aioli")
+W201 = RCONV(201, "weight", 2.1, "lb", 1, "qt", i=41)           # 1 qt of aioli weighs 2.1 lb
+def INNER(**k):
+    return dict({"id": 201, "name": "Aioli", "archived": False, "complete": True, "yieldUnit": "qt", "estimate": False}, **k)
+NEVER = dict(complete=None, yieldUnit=None, estimate=None)
+# a chain of 8: R1 (301) uses 1 qt of R2 ... R7 uses 1 qt of R8; R8 is "1 qt oil". Each makes 1 qt -> $4.
+CHAIN = [RCP(300 + n, "R%d" % n, "1 qt next" if n < 8 else "1 qt oil") for n in range(1, 9)]
+CHAIN_L = [LK(300 + n, "1 qt next", 1, "qt", sub=301 + n, name="R%d" % (n + 1)) for n in range(1, 8)] + [LK(308, "1 qt oil", 1, "qt", cost=901, name="Oil")]
+CHAIN_Y = [YR(300 + n, 1, "qt") for n in range(1, 9)]
+AB_L = [LK(210, "1 cup b", 1, "cup", sub=211, name="B"), LK(211, "1 cup a", 1, "cup", sub=210, name="A")]
+AB = [RCP(210, "A", "1 cup b"), RCP(211, "B", "1 cup a")]
+AB_Y = [YR(210, 1, "qt"), YR(211, 1, "qt")]
+S6_COSTS = [
+  # by hand: Aioli costs 2 qt x $4 = $8 for 2 qt = $4.00 a qt; 4 cup = 1 qt -> $4.00
+  ("6: two levels, same kind (4 cup of a qt recipe)", S6("4 cup aioli", [OIL_201, P4], [AIOLI], [YR(201, 2, "qt")]),
+   dict(lines=[("costed", 4.0)], total=4.0, complete=True, soft=[], estimate=False, inner=[0, INNER()], lconv=[0, None])),
+  # by hand: 8 oz = 0.5 lb; 2.1 lb = 1 qt -> 0.5/2.1 = 0.238 qt x $4 = $0.952 (95 cents)
+  ("6: two levels through 1 qt = 2.1 lb", S6("8 oz aioli", [OIL_201, P8], [AIOLI], [YR(201, 2, "qt")], [W201]),
+   dict(lines=[("costed", 4 * 0.5 / 2.1)], total=4 * 0.5 / 2.1, complete=True, soft=[], estimate=False, inner=[0, INNER()], lconv=[0, 41])),
+  ("6: an estimated inner conversion", S6("8 oz aioli", [OIL_201, P8], [AIOLI], [YR(201, 2, "qt")], [dict(W201, estimate=True)]),
+   dict(lines=[("costed", 4 * 0.5 / 2.1)], soft=[{"input": "estimated conversion", "text": "8 oz aioli", "name": "Aioli"}], estimate=True)),
+  # three levels: Base (202) "2 qt oil" makes 2 qt (an estimate) -> $4 a qt; Aioli (201) "1 qt base" makes 1 qt -> $4; 2 cup -> $2.00
+  ("6: three levels, estimate at the bottom reaches the top",
+   S6("2 cup aioli", [LK(202, "2 qt oil", 2, "qt", cost=901, name="Oil"), LK(201, "1 qt base", 1, "qt", sub=202, name="Base"),
+                      LK(200, "2 cup aioli", 2, "cup", sub=201, name="Aioli")],
+      [RCP(201, "Aioli", "1 qt base"), RCP(202, "Base", "2 qt oil")], [YR(201, 1, "qt"), YR(202, 2, "qt", est=True)]),
+   dict(lines=[("costed", 2.0)], total=2.0, complete=True, estimate=True, inner=[0, INNER(estimate=True)],
+        soft=[{"input": "recipe inside estimate", "text": "2 cup aioli", "name": "Aioli"}])),
+  ("6: inner not complete", S6("4 cup aioli\n1 qt oil", [OIL_201, P4, LK(200, "1 qt oil", 1, "qt", cost=901, name="Oil")],
+                               [RCP(201, "Aioli", "2 qt oil\nsalt")], [YR(201, 2, "qt")]),
+   dict(lines=[("recipe not complete", None), ("costed", 4.0)], total=4.0, complete=False, reasons={"recipe not complete": 1},
+        inner=[0, INNER(complete=False)])),
+  ("6: inner complete, no yield", S6("4 cup aioli", [OIL_201, P4], [AIOLI], []),
+   dict(lines=[("recipe has no yield", None)], complete=False, inner=[0, INNER(yieldUnit=None)])),
+  ("6: inner yield changed kind (qt -> each)", S6("8 oz aioli", [OIL_201, P8], [AIOLI], [YR(201, 4, "each")], [W201]),
+   dict(lines=[("conversion no longer matches", None, "qt", "each")], complete=False, inner=[0, INNER(yieldUnit="each")], lconv=[0, 41])),
+  ("6: inner yield changed within kind (qt -> gal) still costs", S6("8 oz aioli", [OIL_201, P8], [AIOLI], [YR(201, 0.5, "gal")], [W201]),
+   dict(lines=[("costed", 4 * 0.5 / 2.1)], complete=True, lconv=[0, 41])),
+  ("6: no inner conversion for the line's measure", S6("8 oz aioli", [OIL_201, P8], [AIOLI], [YR(201, 2, "qt")], [RCONV(201, "each", 8, "each", 1, "qt", i=42)]),
+   dict(lines=[("needs a conversion", None)], complete=False, lconv=[0, None])),
+  ("6: a recipe inside itself", S6("1 cup a", [LK(210, "1 cup a", 1, "cup", sub=210, name="A")], [RCP(210, "A", "1 cup a")], [YR(210, 1, "qt")], rid=210),
+   dict(lines=[("recipe loop", None)], complete=False, inner=[0, dict({"id": 210, "name": "A", "archived": False}, **NEVER)])),
+  # A -> B -> A: from A, B's line to A is the loop, so B is not complete; and the reverse
+  ("6: loop A -> B -> A, from A", S6("1 cup b", AB_L, AB, AB_Y, rid=210),
+   dict(lines=[("recipe not complete", None)], complete=False, inner=[0, {"id": 211, "name": "B", "archived": False, "complete": False, "yieldUnit": "qt", "estimate": False}])),
+  ("6: loop, from B", S6("1 cup a", AB_L, AB, AB_Y, rid=211),
+   dict(lines=[("recipe not complete", None)], complete=False, inner=[0, {"id": 210, "name": "A", "archived": False, "complete": False, "yieldUnit": "qt", "estimate": False}])),
+  # depth: from R2 the chain reaches R8 at depth 6 and costs; from R1, R8 would sit at depth 7
+  ("6: depth, R2 costs down to depth 6", S6("1 qt next", CHAIN_L, CHAIN, CHAIN_Y, rid=302), dict(lines=[("costed", 4.0)], complete=True)),
+  ("6: depth, R1 cuts at depth 7", S6("1 qt next", CHAIN_L, CHAIN, CHAIN_Y, rid=301), dict(lines=[("recipe not complete", None)], complete=False)),
+  ("6: depth 1 cuts one level sooner", S6("1 qt next", CHAIN_L, CHAIN, CHAIN_Y, rid=302, depth=1), dict(lines=[("recipe not complete", None)], complete=False)),
+  ("6: at depth 6 the next level is too deep", S6("1 qt next", CHAIN_L, CHAIN, CHAIN_Y, rid=307, depth=6),
+   dict(lines=[("too deep", None)], reasons={"too deep": 1}, inner=[0, dict({"id": 308, "name": "R8", "archived": False}, **NEVER)])),
+  ("6: at depth 5 the next level costs", S6("1 qt next", CHAIN_L, CHAIN, CHAIN_Y, rid=307, depth=5), dict(lines=[("costed", 4.0)])),
+  ("6: renamed", S6("4 cup aioli", [OIL_201, dict(P4, linked_name="Garlic Aioli")], [AIOLI], [YR(201, 2, "qt")]),
+   dict(lines=[("renamed", None, "Garlic Aioli", "Aioli")], inner=[0, INNER(**NEVER)])),
+  ("6: missing", S6("4 cup aioli", [dict(P4, sub_recipe_id=999)], [AIOLI], [YR(201, 2, "qt")]),
+   dict(lines=[("recipe missing", None)], reasons={"recipe missing": 1}, inner=[0, None])),
+  ("6: archived still costs", S6("4 cup aioli", [OIL_201, P4], [RCP(201, "Aioli", "2 qt oil", "archived")], [YR(201, 2, "qt")]),
+   dict(lines=[("costed", 4.0)], complete=True, inner=[0, INNER(archived=True)])),
+  ("6: no recipes input -> recipe inside, as 5a", dict(recipeId=200, text="4 cup aioli", links=[OIL_201, P4], prices=OIL, conversions=[], yields=[YR(201, 2, "qt")], **{"yield": None}),
+   dict(lines=[("recipe inside", None)], reasons={"recipe inside": 1}, inner=[0, None])),
+]
+# parity: every 5a/5b fixture with no line linked to a recipe gives the same figures with recipes passed
+for _n, _i, _w in list(RECIPE_COSTS):
+    if not any(k.get("sub_recipe_id") for k in _i["links"]):
+        S6_COSTS.append(("parity +recipes: " + _n, dict(_i, recipes={}, yields=[], depth=0), _w))
+RECIPE_COSTS += S6_COSTS
+
 # deliberate breaks: (name, exact text in recipe-math.js, replacement)
 BREAKS = [
     ("oz read as volume", "'oz':      { kind: 'weight', factor: 28.349523125 }",
@@ -420,7 +509,7 @@ BREAKS = [
     ("an uncosted line summed as $0 and reported complete", "out.notCosted++;\n", "out.costed++;\n"),
     ("a rounded line summed", "out.total += ln.cost;", "out.total += Math.round(ln.cost * 100) / 100;"),
     ("an orphan treated as a current line", "if (!cur[k.line_text + '\\u0000' + Number(k.occurrence)]) out.orphans.push(k);", ""),
-    ("an estimated conversion not carried to estimate", "ln.soft.forEach(function (s) { out.soft.push({ input: s, text: ln.text, name: p.name }); });", ""),
+    ("an estimated conversion not carried to estimate", "ln.soft.forEach(function (s) { out.soft.push({ input: s, text: ln.text, name: nm }); });", ""),
     # Slice 5b
     ("a recipe conversion applied upside down", "rcv = { from_kind: rc.from_kind, from_qty: Number(rc.from_qty), from_unit: rc.from_unit,\n                        to_qty: Number(rc.to_qty), to_unit: rc.to_unit,",
      "rcv = { from_kind: rc.from_kind, from_qty: Number(rc.to_qty), from_unit: rc.from_unit,\n                        to_qty: Number(rc.from_qty), to_unit: rc.to_unit,"),
@@ -429,6 +518,17 @@ BREAKS = [
     ("a stale row still listed as matching", "matches: !!mk && convert(1, c.to_unit, mk.unit) !== null,", "matches: !!mk,"),
     ("a same-kind portion sent through a conversion", "if (rc && convert(1, pt.unit, mk.unit) === null && pr.reason", "if (rc && pr.reason"),
     ("a renamed line costed", "else if (normName(k.linked_name) !== normName(p.name)) { ln.kind = 'renamed'; ln.was = k.linked_name; ln.now = p.name; }", ""),
+    # Slice 6
+    ("an incomplete inner recipe costed at its so-far total", "if (!sub.complete) { ln.kind = 'recipe not complete'; return; }", ""),
+    ("the loop check removed", "if (chain.indexOf(id) !== -1) { ln.kind = 'recipe loop'; return; }", ""),
+    ("the inner estimate not carried up", "if (ln.inner && ln.inner.estimate) out.soft.push(", "if (false) out.soft.push("),
+    ("qty x perYield with no unit conversion", "var r2 = lineCost(num(k.qty), k.unit, sub.asPrice, rcv);",
+     "var r2 = { cost: num(k.qty) * sub.perYield, reason: null, soft: [], was: null, now: null };"),
+    ("depth ignored", "if (depth + 1 > 6) {", "if (false) {"),
+    ("depth not passed down", "yield: y, depth: depth + 1 }", "yield: y, depth: depth }"),
+    ("a renamed recipe costed", "if (normName(k.linked_name) !== normName(r.name)) {", "if (false) {"),
+    ("an archived recipe refused", "if (!r) { ln.kind = 'recipe missing'; return; }", "if (!r || r.status === 'archived') { ln.kind = 'recipe missing'; return; }"),
+    ("an inner estimated conversion not reported", "estimate: rc.estimate === true };", "estimate: false };"),
 ]
 
 HTML = """<!doctype html><html><head><meta charset="utf-8">
@@ -474,6 +574,11 @@ HTML = """<!doctype html><html><head><meta charset="utf-8">
         if ((ap === null) !== (bp === null) || (bp && (ap.pack_qty !== bp.pack_qty || ap.pack_unit !== bp.pack_unit || !near(ap.pack_price, bp.pack_price)))) fail(nm + 'asPrice ' + JSON.stringify(ap) + ', want ' + JSON.stringify(bp)); }
       if ('own' in w) { out.n++; var ow = r.ownConversions.map(function(c){ return [c.row.id, c.matches, c.was, c.now]; });
         if (JSON.stringify(ow) !== JSON.stringify(w.own)) fail(nm + 'ownConversions ' + JSON.stringify(ow) + ', want ' + JSON.stringify(w.own)); }
+      if ('inner' in w) { out.n++; var li = r.lines[w.inner[0]] || {}, gi = li.inner === undefined ? 'undefined' : JSON.stringify(li.inner);
+        if (gi !== JSON.stringify(w.inner[1])) fail(nm + 'line ' + w.inner[0] + ' inner ' + gi + ', want ' + JSON.stringify(w.inner[1])); }
+      if ('lconv' in w) { out.n++; var lc = (r.lines[w.lconv[0]] || {}).conv, lci = lc ? lc.id : null;
+        if (lci !== w.lconv[1]) fail(nm + 'line ' + w.lconv[0] + ' conv ' + lci + ', want ' + w.lconv[1]); }
+      r.lines.forEach(function(g){ if (!g.header && g.inner === undefined) fail(nm + 'a line with no inner field'); });
       out.n++;
       if (r.estimate !== (r.soft.length > 0)) fail(nm + 'estimate does not match soft');
     });

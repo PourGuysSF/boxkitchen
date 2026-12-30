@@ -1,7 +1,7 @@
 # Recipe Costing — what a batch costs (B4.3)
 
 Status: **plan v1, approved by Stephen 2026-11-02. Slice 0 is closed (tables live, 0 rows); Slice 1
-is shipped (PR #171, 2026-11-05). Slice 2 is shipped (PR #181, 2026-11-08). Slice 3 is shipped (PR #187, 2026-11-16; Stephen's phone check passed 2026-11-19). Slice 4 is shipped (PR #200, 2026-11-23; Stephen's phone check passed 2026-11-23). **Slice 5 was split into 5a / 5b by Stephen, 2026-11-23**; 5a is shipped (PR #202, 2026-11-23; Stephen's phone check passed 2026-11-24, Makes 18 qt saved on Bacon Shallot Gastrique). 5b is built (2026-11-30, branch `recipe-costing-slice5b`, awaiting PR and phone check); Slice 6 is next.** It is built in a separate window: this plan is owned by the planning window, the build window
+is shipped (PR #171, 2026-11-05). Slice 2 is shipped (PR #181, 2026-11-08). Slice 3 is shipped (PR #187, 2026-11-16; Stephen's phone check passed 2026-11-19). Slice 4 is shipped (PR #200, 2026-11-23; Stephen's phone check passed 2026-11-23). **Slice 5 was split into 5a / 5b by Stephen, 2026-11-23**; 5a is shipped (PR #202, 2026-11-23; Stephen's phone check passed 2026-11-24, Makes 18 qt saved on Bacon Shallot Gastrique). 5b is shipped (PR #203, `b0e6e9a`, 2026-12-08; Stephen's phone check passed the same day). Slice 6 is built (2026-12-29, branch `recipe-costing-slice6`, awaiting PR and phone check).** It is built in a separate window: this plan is owned by the planning window, the build window
 records each slice "as built" here, and any change to the design goes back to the planner. Every
 decision in "Decisions" was Stephen's, in the interview that produced this document. The design
 choices made without asking are listed under "Decided in planning, not asked" so they can be
@@ -262,7 +262,8 @@ A line is **not costed** — never $0 — and says why, when:
 | the price's pack unit, or a recipe's yield unit, changed kind since the conversion was made (re-entered from lb to case) | *conversion no longer matches — was lb, now case* |
 | the ingredient's name changed since the link was made | *renamed — linked as Heirloom tomato, now Arrow cabbage — check* |
 | the linked price row was retired | *price retired — relink* |
-| a recipe inside is not complete, or has no yield | *uses Aioli base, which is not complete* |
+| a recipe inside is not complete | *uses Roasted Garlic Aioli, which is not complete* · Open Roasted Garlic Aioli |
+| a recipe inside is complete but has no yield | *uses Roasted Garlic Aioli, which has no Makes yet* · Open Roasted Garlic Aioli |
 | a recipe used by another measure than its yield, with no conversion for it | *needs a conversion — Aioli base is made by the qt* |
 
 ### Units
@@ -467,14 +468,23 @@ Menu Builder loads; each part keeps this contract from the slice that adds it (2
    price — `{pack_qty: yield qty, pack_unit: yield unit, pack_price: total}`, or `null` with no
    yield — for costing any amount of a recipe with `lineCost()`) and **`ownConversions`** (each of
    the recipe's rows with `matches`: the yield-changed guard, decided once). See "Slice 5b as
-   built". Out: the
+   built". **Slice 6** adds three optional inputs — **`recipes`** (every recipe the caller can
+   read, archived included, by id), **`yields`** (`recipe_yields` rows for any recipe), **`depth`**
+   (levels above the recipe asked about; default 0, a dish passes 1) — the line kinds `'recipe
+   missing'`, `'recipe loop'`, `'too deep'`, `'recipe not complete'`, `'recipe has no yield'` (plus
+   `'renamed'` for a renamed recipe), and the line field **`inner`**. Without `recipes`, a recipe
+   line stays `'recipe inside'` exactly as in 5a. See "Slice 6 as built". Out: the
    cost so far, whether it is complete, every reason, the soft inputs, and the cost per yield unit
    when there is a yield. **It never returns nothing for an incomplete recipe.** Hiding a per-unit
    cost until a recipe is complete is this page's display rule, not the math's — so Menu Builder
    can see how far a recipe has got and fall back to its typed estimate.
 4. **Rounding happens only on screen.** A dish summed from rounded lines would disagree with this
    page by cents.
-5. **The loop stop at depth 6 counts from whoever calls**, a dish included.
+5. **The loop stop at depth 6 counts from whoever calls**, a dish included. Exactly: the recipe
+   asked about is at `depth` (0 from Recipe Costing, 1 from a dish); a recipe inside sits one
+   deeper, and is costed only while that is 6 or less. The line that would reach depth 7 reads
+   `'too deep'`. So from Recipe Costing, recipes down to depth 6 are costed; from a dish, one
+   level fewer.
 
 And around it:
 
@@ -972,6 +982,13 @@ recipe: Bacon Shallot Gastrique.
   untouched.
 - **Not proved here:** the phone check after the merge — a real conversion on Bacon Shallot
   Gastrique that stays, and the 10× ask seen and backed out of.
+- **Shipped as #203 (`b0e6e9a`, 2026-12-08). Phone check passed the same day** (Stephen, Bacon
+  Shallot Gastrique #43): he saved a real conversion, **1 qt = 1 lb as made, estimate** (probably
+  about half the true weight; he will Change it once he weighs a quart), and a real **Portion of
+  2 oz**. He saw the 10× ask, backed out, and the row was unchanged. **His first Save timed out:**
+  about a minute of *Saving…*, then *Could not confirm the save. Tap Save to try again — it cannot
+  make a second row.* The database was briefly slow; nothing had landed, and the retry made one
+  row. The designed path worked, but the wait was long — Slice 6 ruling 11 shortens it.
 
 #### Slice 5a as built (2026-11-23, branch `recipe-costing-slice5a`)
 
@@ -1070,6 +1087,79 @@ Gastrique.
 **Done when:** a two-level recipe (Jang Aioli on an aioli base) costs to the cent, including when
 the parent measures the inner recipe another way than its yield; a loop is refused; an incomplete
 inner recipe makes the parent say so.
+
+#### Slice 6 as built (2026-12-29, branch `recipe-costing-slice6`)
+
+Live counts at the start (read-only, 2026-12-28): 76 recipes (47 active, 29 archived); active
+371 ingredient lines and 13 part headers, archived 265 and 11. 12 active `recipe_lines` (Bacon
+Shallot Gastrique 6 of 8, Cashew Dressing 6 of 12), 0 skipped, 0 linked to a recipe; 1
+`ingredient_conversions`, 1 `recipe_yields` (Bacon Shallot Gastrique, Makes 18 qt, Portion 2 oz),
+1 `recipe_conversions` (Bacon Shallot Gastrique, 1 qt = 1 lb, estimate). No recipe is complete.
+
+- **`assets/recipe-math.js?v=6`** (was `v=5`): `recipeCost()` grows; no other export and no
+  existing field changed.
+  - New inputs `recipes`, `yields`, `depth` (contract item 3). The chain of recipes above is
+    internal, never an input.
+  - A line linked to a recipe is checked in this order; the first that fails is its `kind`:
+    `'recipe missing'` (not in `recipes`) → `'recipe loop'` (already on the chain) → `'too deep'`
+    (`depth + 1 > 6`) → `'renamed'` (`linked_name` ≠ the recipe's name, with `was` / `now`) →
+    the inner recipe costed by `recipeCost()` itself at `depth + 1` → `'recipe not complete'` →
+    `'recipe has no yield'` → `lineCost(qty, unit, inner.asPrice, the inner recipe's row for
+    measureOf(unit))`, giving `'costed'` or `'needs a conversion'` / `'conversion no longer
+    matches'` / `'no amount'`. An archived recipe inside costs like an active one.
+  - `conv` on such a line is the inner recipe's row only when the line costs through it (or it is
+    stale). **`inner`** is `{id, name, archived, complete, yieldUnit, estimate}` (the last three
+    `null` when it was never costed; `inner` itself `null` for a missing recipe), `null` on every
+    other line.
+  - Carried up from a costed line only: `{input:'estimated conversion', text, name: inner name}`,
+    and `{input:'recipe inside estimate', text, name}` when the inner recipe is an estimate — so
+    *estimate* reaches the top through any number of levels.
+  - Both pages that load the file are at `?v=6` (Menu Builder: its `<script>` tag only).
+- **`tempest_recipe_costing.html`:**
+  - Reads every recipe into a map passed as `recipes`; `costOf()` also passes `yields` and
+    `depth: 0`. `recipeById()` still returns active recipes only.
+  - **The picker** lists every other active recipe as *House recipe · ‹category›*, sorted by name
+    among the priced rows; archived recipes and the recipe itself are never offered. A recipe
+    that uses this one, directly or through any active `recipe_lines` row (orphans included), is
+    listed but can't be tapped: *uses this recipe — can't go inside it*. `pickSub` sits beside
+    `pickId`; both are set only in `pickItem(id, kind)`, at most one non-null, and Change / Cancel
+    clear both. Nothing is ever picked for you. The chosen view reads *House recipe* with *Makes
+    1 qt. Complete.* / *…Not complete yet…* / *No Makes yet: set it on ‹name› first.*; the preview
+    costs through the recipe's `asPrice` and conversion, or reads *costs when ‹name› is complete
+    and has Makes*.
+  - **The line:** *Roasted Garlic Aioli · house recipe (· archived) · 4 cup* and the cost (+ *via
+    1 qt = 2.1 lb as made* and **Change conversion**); every not-costed state on the
+    highlighter, with **Open ‹name›** / **Set conversion** / **Fix conversion** only when the
+    recipe inside is active (`.rc-inner-btn`, under a "Slice 6 — used by" banner; hidden in
+    print as a `.link-btn`). `REASON_ORDER` and `softText` (*‹name› (made with an estimate)*)
+    extended. Old recipe links are offered (*Use the old link: Aioli Base · house recipe, 1 cup*)
+    and fill through `pickItem`.
+  - **`#rconvModal` Used by** adds parent lines: *Used for this recipe's portion (2 oz) and by 1
+    line in 1 recipe: …* / *Used by …* / *Not used on this page yet. Menu Builder will use it
+    later.* Ingredient conversions' Used by is unchanged.
+  - **Writes, `recipe_lines` only:** the payload always carries both targets — exactly `location,
+    recipe_id, line_text, occurrence, component, qty, unit, ingredient_cost_id, sub_recipe_id,
+    skip, linked_name, active, updated_at`, one target `null` (both on a skip), `linked_name` the
+    recipe's name for a recipe pick. `readBack` compares `sub_recipe_id` too.
+  - **Read-backs wait 15 s** (`API_TIMEOUT`): `readBack`, `convReadBack`, `yieldReadBack`,
+    `rconvReadBack` and Dismiss's fallback GET — about 30 s worst case of *Saving…* instead of
+    about 75. Page loads keep 60 s.
+  - No new inputs; `FS_REGISTER` unchanged at 75.
+- **`scripts/check_recipe_math.py`**: 729 assertions, 30 breaks caught (two levels same kind and
+  through a conversion, three levels with an estimate, inner incomplete / no yield / stale /
+  needs a conversion, loops both ways, a chain of 8 with `depth` 0 and 1, renamed / missing /
+  archived, no `recipes` = 5a, every 5a and 5b fixture unchanged).
+- **`scripts/check_recipe_costing.py`**: 824 assertions, 28 scenarios (3 new: `sub sublost
+  subrconv`, against a fake `recipe_lines` that keeps one row per key and enforces
+  `recipe_lines_target` and `recipe_lines_not_itself`), 17 breaks caught (5 new: a loop row
+  tappable, `sub_recipe_id` left out of the payload, a figure on a line whose inner recipe is
+  incomplete, a house recipe pre-picked as the only match, a read-back back on 60 s). `--live`:
+  47 / 371 / 13 rendered with every write blocked, and Meyer Lemon Aioli's picker offers 46 house
+  recipes.
+- `check_menu_builder.py` (585), `check_costing.py` (679) and `check_styling.py` (75) are clean.
+  `index.html`, `kitchen.css`, `tempest_costing.html`, `Recipes` and `recipe_dashboard.html` are
+  untouched.
+- **Not proved here:** the phone check after the merge — a real recipe linked inside another.
 
 ### Slice 7 — Ship it *(shared files, last)*
 

@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=Playfair+Display:wght@700;900&display=swap">
 <link rel="stylesheet" href="assets/kitchen.css?v=2026-09-19">
-<script src="assets/recipe-math.js?v=5"></script>
+<script src="assets/recipe-math.js?v=6"></script>
 <style>
   /* Recipe Costing (B4.3, docs/recipe-costing.md) — page-level rules only.
      Every component lives in assets/kitchen.css. Unlinked until Slice 7. */
@@ -143,6 +143,9 @@
      them is a plain outline (setting one is reversible: Change conversion). */
   .rc-conv{font-size:0.78rem;color:var(--grey)}
   .rc-conv-btn{min-height:44px;color:var(--ink);border-color:var(--edge)}
+  /* Slice 6 — used by: stateHtml() (.rc-inner-btn: Open / Set / Change / Fix on a
+     line linked to a recipe inside). Never opens the link editor underneath. */
+  .rc-inner-btn{min-height:44px;color:var(--ink);border-color:var(--edge)}
   #convModal .modal{max-width:440px;max-height:88vh}
   #convModal .modal h3{margin-bottom:4px;overflow-wrap:anywhere}
   .cv-q{margin:14px 0 7px;font-size:0.95rem;color:var(--ink);font-weight:600}
@@ -350,6 +353,7 @@ var LOCATION='Tempest';
    Every amount, unit and cost comes from RecipeMath (assets/recipe-math.js);
    the page does no arithmetic of its own — it rounds only for display. */
 var recipes=[];          // active Recipes rows, by name
+var allRecipes={};       // EVERY Recipes row by id, archived included (Slice 6: recipeCost's `recipes`)
 var costs=[], costById={};        // ingredient_costs rows (active and retired)
 var orderItems=[], orderById={};  // active order_items
 var links=[];            // active recipe_lines rows
@@ -364,6 +368,7 @@ var loadGen=0;
 var openId=null;         // the recipe on screen, or null for the list
 var lk=null;             // the line being linked: {rec, line} ; null when closed
 var pickId=null;         // the price row tapped in the editor, or null - NEVER set by code
+var pickSub=null;        // the house recipe tapped instead (Slice 6); at most one of the two is set, only in pickItem()
 
 var LOAD_TIMEOUT=60000;
 var API_TIMEOUT=15000;   // a write with no answer in 15s is given up on - and then looked for
@@ -404,6 +409,7 @@ function init(){
       showToast('Could not load recipes',true);
       return;
     }
+    allRecipes={};r.forEach(function(x){allRecipes[Number(x.id)]=x;});
     recipes=r.filter(function(x){return x.status!=='archived';});
     renderList();
   });
@@ -479,7 +485,7 @@ function isPriced(c){return !!c&&RecipeMath.lineCost(1,c.pack_unit||'each',price
 function costOf(rec){
   return RecipeMath.recipeCost({recipeId:Number(rec.id),text:rec.ingredients,links:costsLoaded?links:[],
     prices:priceMap,conversions:costsLoaded?convs:[],yield:costsLoaded?yieldFor(rec.id):null,
-    recipeConversions:costsLoaded?rconvs:[]});
+    recipeConversions:costsLoaded?rconvs:[],recipes:allRecipes,yields:costsLoaded?yields:[],depth:0});
 }
 function linesOf(rec){return costOf(rec).lines;}
 function lineCount(rec){return linesOf(rec).filter(function(l){return !l.header;}).length;}
@@ -494,7 +500,7 @@ function lineState(rec,line){
   if(line.kind==='skip')return {kind:'skip',link:k};
   var c=costById[k.ingredient_cost_id];
   return {kind:line.kind,link:k,cost:c,res:{cost:line.cost,was:line.was,now:line.now,soft:line.soft},
-          conv:line.conv,was:line.was,now:line.now};
+          conv:line.conv,was:line.was,now:line.now,inner:line.inner};
 }
 
 /* ---- The list ---- */
@@ -521,7 +527,7 @@ function renderList(){
 }
 
 /* ---- The numbers (Slice 5a, rulings 7-9). Rounded HERE only, for the eye. */
-var REASON_ORDER=['not linked','no amount','no price yet','needs a conversion','conversion no longer matches','renamed','price retired','recipe inside'];
+var REASON_ORDER=['not linked','no amount','no price yet','needs a conversion','conversion no longer matches','renamed','price retired','recipe not complete','recipe has no yield','recipe loop','too deep','recipe missing','recipe inside'];
 function est(r){return r.estimate?' · estimate':'';}
 function unitWord(u){return u==='each'?'each':'/ '+u;}
 function makesText(y){return fmtAmount(y.yield_qty)+' '+RecipeMath.normaliseUnit(y.yield_unit);}
@@ -543,7 +549,7 @@ function perText(r){
 function soFarText(r,n){return fmtMoney(r.total)+' so far · '+r.notCosted+' of '+n+' line'+(n===1?'':'s')+' not costed'+est(r);}
 function softText(r){
   var seen={},out=[];
-  r.soft.forEach(function(x){var w=x.input==='estimated yield'?'the yield':x.input==='guessed price'?x.name+' price':x.name+' conversion';if(!seen[w]){seen[w]=1;out.push(w);}});
+  r.soft.forEach(function(x){var w=x.input==='estimated yield'?'the yield':x.input==='guessed price'?x.name+' price':x.input==='recipe inside estimate'?x.name+' (made with an estimate)':x.name+' conversion';if(!seen[w]){seen[w]=1;out.push(w);}});
   if(portionSoft(r))out.push("the recipe's conversion");
   return out.join(', ');
 }
@@ -621,6 +627,7 @@ function stateHtml(rec,line){
     :'<span>'+readText(line.read)+'</span><span>checking links…</span>';
   if(s.kind==='not linked')return '<span>'+readText(line.read)+'</span><span class="ing-pack unset">not linked</span>';
   if(s.kind==='skip')return '<span class="rc-skip">not costed on purpose</span>';
+  if(s.link.sub_recipe_id!=null&&s.kind!=='recipe inside')return innerHtml(s);
   var who=s.cost?esc(nameOf(s.cost)+' · '+vendorOf(s.cost)):'(price row missing)';
   var amt='<b>'+esc(fmtAmount(s.link.qty)+' '+s.link.unit)+'</b>';
   if(s.kind==='costed')return '<span>'+who+' · '+amt+'</span><span class="rc-cost">'+esc(fmtMoney(s.res.cost))+'</span>'
@@ -633,6 +640,31 @@ function stateHtml(rec,line){
   if(s.kind==='price retired')return '<span>'+who+' · '+amt+'</span><span class="ing-pack unset">price retired — relink</span>';
   if(s.kind==='renamed')return '<span>'+amt+'</span><span class="ing-pack unset">renamed — linked as '+esc(s.was||'(no name)')+', now '+esc(s.now)+' — check</span>';
   return '<span>'+who+' · '+amt+'</span><span class="ing-pack unset">'+esc(s.kind)+'</span>';
+}
+/* Slice 6 ruling 7: a line linked to a recipe inside. Buttons only when that
+   recipe is active; each stops the tap reaching the link editor. */
+function innerHtml(s){
+  var n=s.inner,k=s.link,amt='<b>'+esc(fmtAmount(k.qty)+' '+k.unit)+'</b>';
+  var nm=esc(n?n.name:(k.linked_name||'(recipe)')),live=!!n&&!n.archived&&!!recipeById(n.id);
+  function btn(label,call){return live?'<button class="link-btn rc-inner-btn" data-id="'+Number(n.id)+'" data-unit="'+esc(RecipeMath.normaliseUnit(k.unit)||k.unit)+'"'
+    +' onclick="event.stopPropagation();'+call+'" onkeydown="event.stopPropagation()">'+label+'</button>':'';}
+  var conv=function(label){return btn(label,"openRecipeConv(Number(this.getAttribute('data-id')),this.getAttribute('data-unit'))");};
+  var open=btn('Open '+nm,"openRecipe(Number(this.getAttribute('data-id')))");
+  var who=nm+' · house recipe'+(n&&n.archived?' · archived':'')+' · '+amt;
+  var un=function(t){return '<span class="ing-pack unset">'+t+'</span>';};
+  switch(s.kind){
+    case 'costed':return '<span>'+who+'</span><span class="rc-cost">'+esc(fmtMoney(s.res.cost))+'</span>'
+      +(s.conv?'<span class="rc-conv">via '+esc(rconvText(s.conv))+' as made'+(s.conv.estimate?' · estimate':'')+'</span>'+conv('Change conversion'):'');
+    case 'recipe not complete':return '<span>'+amt+'</span>'+un('uses '+nm+', which is not complete')+open;
+    case 'recipe has no yield':return '<span>'+amt+'</span>'+un('uses '+nm+', which has no Makes yet')+open;
+    case 'needs a conversion':return '<span>'+who+'</span>'+un('needs a conversion — '+nm+' is made by the '+esc(n.yieldUnit))+conv('Set conversion');
+    case 'conversion no longer matches':return '<span>'+who+'</span>'+un('conversion no longer matches — was '+esc(s.res.was)+', now '+esc(s.res.now))+conv('Fix conversion');
+    case 'renamed':return '<span>'+amt+'</span>'+un('renamed — linked as '+esc(s.was||'(no name)')+', now '+esc(s.now)+' — check');
+    case 'recipe loop':return '<span>'+amt+'</span>'+un('uses '+nm+', which uses this recipe — relink');
+    case 'too deep':return '<span>'+amt+'</span>'+un('recipes inside recipes more than 6 deep — not costed');
+    case 'recipe missing':return '<span>'+amt+'</span>'+un('recipe deleted — relink');
+  }
+  return '<span>'+who+'</span>'+un(esc(s.kind));
 }
 /* Opens #convModal from the ingredient and the unit alone (ruling 13); the
    button never opens the link editor underneath it. */
@@ -681,10 +713,26 @@ function openRecipe(id,keepScroll){
 }
 function oldLinkText(k){
   if(k.skip)return 'not costed on purpose';
+  if(k.sub_recipe_id!=null){var sr=allRecipes[Number(k.sub_recipe_id)];return (sr?sr.name:(k.linked_name||'(recipe)'))+' · house recipe, '+fmtAmount(k.qty)+' '+k.unit;}
   var c=costById[k.ingredient_cost_id];
   return (c?nameOf(c)+' · '+vendorOf(c):(k.linked_name||'(price row missing)'))+', '+fmtAmount(k.qty)+' '+k.unit;
 }
 function recipeById(id){for(var i=0;i<recipes.length;i++)if(Number(recipes[i].id)===Number(id))return recipes[i];return null;}
+/* Slice 6 ruling 5: B can't go inside A when B is A, or A is reachable from B
+   through ANY active recipe_lines row's sub_recipe_id (orphans included). */
+function usesRecipe(b,a){
+  b=Number(b);a=Number(a);if(b===a)return true;
+  var seen={},todo=[b];seen[b]=1;
+  while(todo.length){
+    var cur=todo.pop();
+    for(var i=0;i<links.length;i++){var k=links[i];
+      if(k.active===false||k.sub_recipe_id==null||Number(k.recipe_id)!==cur)continue;
+      var nx=Number(k.sub_recipe_id);if(nx===a)return true;
+      if(!seen[nx]){seen[nx]=1;todo.push(nx);}}
+  }
+  return false;
+}
+function recipePickable(id){var r=recipeById(id);return !!r&&!!lk&&!usesRecipe(id,lk.rec.id);}
 function closeRecipe(){
   openId=null;
   document.getElementById('recipeBody').style.display='none';
@@ -708,11 +756,13 @@ function openLink(i){
   var k=line.link;
   document.getElementById('lkTitle').textContent=line.text;
   document.getElementById('lkSub').textContent=rec.name+(line.part?' · '+line.part:'');
-  pickId=null;
+  pickId=null;pickSub=null;
   var qty=null,unit='';
   if(k&&!k.skip&&k.ingredient_cost_id!=null){
     // an existing link opens showing what it is linked to - the person's own earlier pick
     pickId=Number(k.ingredient_cost_id);qty=Number(k.qty);unit=RecipeMath.normaliseUnit(k.unit)||'';
+  }else if(k&&!k.skip&&k.sub_recipe_id!=null&&recipePickable(k.sub_recipe_id)){
+    pickSub=Number(k.sub_recipe_id);qty=Number(k.qty);unit=RecipeMath.normaliseUnit(k.unit)||'';
   }else if(line.read.amount!==null){
     qty=line.read.amount;unit=line.read.unit;
   }
@@ -721,7 +771,8 @@ function openLink(i){
   document.getElementById('pickFilter').value=startWords(line);
   lk.oldId=null;
   var c0=pickId!=null?costById[pickId]:null;
-  if(c0&&c0.active!==false&&isPriced(c0))showChosen();else{pickId=null;showChooser();}
+  if(pickSub!=null)showChosen();
+  else if(c0&&c0.active!==false&&isPriced(c0))showChosen();else{pickId=null;showChooser();}
   renderOld(k);
   document.getElementById('linkModal').classList.add('show');
   showLinkState();
@@ -734,8 +785,9 @@ function renderOld(k){
   var box=document.getElementById('lkOld'),h='';
   if(!k){
     costOf(lk.rec).orphans.forEach(function(o){
-      var c=costById[o.ingredient_cost_id];
-      if(o.skip||!c||c.active===false||!isPriced(c))return;
+      if(o.skip)return;
+      if(o.sub_recipe_id!=null){if(!recipePickable(o.sub_recipe_id))return;}
+      else{var c=costById[o.ingredient_cost_id];if(!c||c.active===false||!isPriced(c))return;}
       h+='<button class="link-btn lk-old-btn" onclick="useOld('+Number(o.id)+')">Use the old link: '+esc(oldLinkText(o))+'</button>';
     });
   }
@@ -744,20 +796,21 @@ function renderOld(k){
 function useOld(id){
   if(saving)return;
   var o=null;for(var i=0;i<links.length;i++)if(Number(links[i].id)===id)o=links[i];
-  var c=o&&costById[o.ingredient_cost_id];
-  if(!o||!c||c.active===false||!isPriced(c))return;
-  pickId=Number(c.id);
+  if(!o||o.skip)return;
+  if(o.sub_recipe_id!=null){if(!recipePickable(o.sub_recipe_id))return;pickItem(Number(o.sub_recipe_id),'recipe');}
+  else{var c=costById[o.ingredient_cost_id];if(!c||c.active===false||!isPriced(c))return;pickItem(Number(c.id));}
+  if(pickId==null&&pickSub==null)return;
   setQty(Number(o.qty));
   document.getElementById('lkUnit').value=RecipeMath.normaliseUnit(o.unit)||'';
   lk.oldId=Number(o.id);
   showChosen();showLinkState();
   document.getElementById('pickHint').textContent='Filled from the old link. Check it, then Save.';
 }
-function closeLink(){if(saving)return;document.getElementById('linkModal').classList.remove('show');lk=null;pickId=null;}
+function closeLink(){if(saving)return;document.getElementById('linkModal').classList.remove('show');lk=null;pickId=null;pickSub=null;}
 /* Change clears the pick and the amount, as on the costing page. */
 function changePick(){
   if(saving)return;
-  pickId=null;if(lk)lk.oldId=null;
+  pickId=null;pickSub=null;if(lk)lk.oldId=null;
   setQty(null);
   document.getElementById('lkUnit').value='';
   showChooser();showLinkState();
@@ -770,6 +823,17 @@ function showChooser(){
   renderPick();
 }
 function showChosen(){
+  if(pickSub!=null){
+    var sr=recipeById(pickSub),y=yieldFor(pickSub),r=costOf(sr);
+    document.getElementById('pickChosenV').textContent='House recipe';
+    document.getElementById('pickChosenN').textContent=sr.name;
+    document.getElementById('pickChoose').style.display='none';
+    document.getElementById('pickChosen').style.display='';
+    var mk=y&&y.yield_qty!=null&&y.yield_unit;
+    document.getElementById('pickHint').textContent=!mk?'No Makes yet: set it on '+sr.name+' first.'
+      :'Makes '+makesText(y)+'. '+(r.complete?'Complete.':'Not complete yet: this line will say so until it is.');
+    return;
+  }
   var c=costById[pickId];
   document.getElementById('pickChosenV').textContent=vendorOf(c);
   document.getElementById('pickChosenN').textContent=nameOf(c);
@@ -790,11 +854,20 @@ function renderPick(){
   costs.forEach(function(c){if(c.active===false)return;if(c.order_item_id!=null)held[c.order_item_id]=true;
     rows.push({c:c,text:nameOf(c)+' '+vendorOf(c),priced:isPriced(c)});});
   orderItems.forEach(function(o){if(!held[o.id])rows.push({o:o,text:(o.name||'')+' '+(o.vendor||''),priced:false});});
-  rows.sort(function(a,b){return (b.priced-a.priced)||a.text.toLowerCase().localeCompare(b.text.toLowerCase());});
+  // Slice 6 ruling 5: active house recipes, never the one being edited; a loop is listed, not tappable
+  recipes.forEach(function(rec){if(Number(rec.id)===Number(lk.rec.id))return;
+    rows.push({s:rec,text:rec.name+' house recipe '+(rec.category||''),sort:rec.name,priced:!usesRecipe(rec.id,lk.rec.id)});});
+  rows.sort(function(a,b){return (b.priced-a.priced)||(a.sort||a.text).toLowerCase().localeCompare((b.sort||b.text).toLowerCase());});
   var h='',shown=0,offered=rows.length;
   rows.forEach(function(r){
     if(ws.length&&!hasAll(r.text,ws))return;
     shown++;
+    if(r.s){
+      var sv='House recipe'+(r.s.category?' · '+r.s.category:'');
+      if(r.priced)h+='<div class="pick-row" role="button" tabindex="0" onclick="pickItem('+Number(r.s.id)+',\'recipe\')"><div class="pick-row-main"><div class="pick-v">'+esc(sv)+'</div><div class="pick-n">'+esc(r.s.name)+'</div></div></div>';
+      else h+='<div class="pick-row pick-off" aria-disabled="true"><div class="pick-row-main"><div class="pick-v">'+esc(sv)+'</div><div class="pick-n">'+esc(r.s.name)+'</div></div><div class="pick-badge">uses this recipe — can’t go inside it</div></div>';
+      return;
+    }
     var v=r.c?vendorOf(r.c):(r.o.vendor||''),n=r.c?nameOf(r.c):r.o.name;
     if(r.priced)h+='<div class="pick-row" role="button" tabindex="0" onclick="pickItem('+Number(r.c.id)+')"><div class="pick-row-main"><div class="pick-v">'+esc(v)+'</div><div class="pick-n">'+esc(n)+'</div></div></div>';
     else h+='<div class="pick-row pick-off" aria-disabled="true"><div class="pick-row-main"><div class="pick-v">'+esc(v)+'</div><div class="pick-n">'+esc(n)+'</div></div><div class="pick-badge">no price yet — price it first</div></div>';
@@ -803,11 +876,17 @@ function renderPick(){
   if(!shown)h='<div class="pick-empty">'+(ws.length?'Nothing on the price list matches. Shorten the filter.':'The price list is empty.')+'</div>';
   document.getElementById('pickList').innerHTML=h;
 }
-/* A tap is the pick. This is the ONLY place pickId is set to a row. */
-function pickItem(id){
+/* A tap is the pick. This is the ONLY place pickId or pickSub is set to a row. */
+function pickItem(id,kind){
   if(saving)return;
-  var c=costById[id];if(!c||c.active===false||!isPriced(c))return;
-  pickId=Number(id);showChosen();showLinkState();
+  if(kind==='recipe'){
+    if(!recipePickable(id))return;
+    pickId=null;pickSub=Number(id);
+  }else{
+    var c=costById[id];if(!c||c.active===false||!isPriced(c))return;
+    pickSub=null;pickId=Number(id);
+  }
+  showChosen();showLinkState();
   document.getElementById('pickChange').focus();
 }
 /* The box shows an amount to 3 places (ruling 11); the exact value it stands
@@ -829,6 +908,12 @@ function showLinkState(){
   if(!lk)return;
   var v=editorValues(),c=v.pick!=null?costById[v.pick]:null;
   var pv=document.getElementById('lkPreview');
+  if(pickSub!=null){
+    document.getElementById('lkOzHint').style.display='none';
+    pv.innerHTML=subPreview(pickSub,v);
+    document.getElementById('lkSave').disabled=saving||!(v.qty>0&&v.unit);
+    return;
+  }
   var oz=!!c&&v.unit==='oz'&&RecipeMath.unitKind(c.pack_unit)==='volume';
   document.getElementById('lkOzHint').style.display=oz?'':'none';
   if(!c)pv.innerHTML='Pick an item to see the cost.';
@@ -844,6 +929,22 @@ function showLinkState(){
       :esc(fmtAmount(v.qty)+' '+v.unit)+' → <b>'+esc(fmtMoney(r.cost))+'</b>'+(via?' via '+esc(convText(conv))+' as bought'+(conv.estimate?' · estimate':''):'');
   }
   document.getElementById('lkSave').disabled=saving||!(c&&v.qty>0&&v.unit);
+}
+/* Slice 6 ruling 5: the preview for a house recipe, through its own asPrice
+   and its conversion for the line's measure - the 5b portion's path. */
+function subPreview(id,v){
+  var sr=recipeById(id),r=costOf(sr);
+  if(v.qty===null||!(v.qty>0)||!v.unit)return 'Enter the amount and unit.';
+  var a=esc(fmtAmount(v.qty)+' '+v.unit);
+  if(!r.complete||!r.asPrice)return a+' · costs when '+esc(sr.name)+' is complete and has Makes';
+  var row=rconvRowFor(id,RecipeMath.measureOf(v.unit)),cv=null;
+  if(row)cv={from_kind:row.from_kind,from_qty:Number(row.from_qty),from_unit:row.from_unit,to_qty:Number(row.to_qty),to_unit:row.to_unit,estimate:row.estimate===true};
+  var x=RecipeMath.lineCost(v.qty,v.unit,r.asPrice,cv);
+  if(x.reason)return a+' · <b>'+esc(x.reason)+'</b>'
+    +(x.reason==='needs a conversion'?' — save the link, then tap Set conversion on the line'
+     :x.reason==='conversion no longer matches'?' — save the link, then tap Fix conversion on the line':'');
+  var via=row&&RecipeMath.convert(1,v.unit,r.yieldUnit)===null;
+  return a+' → <b>'+esc(fmtMoney(x.cost))+'</b>'+(via?' via '+esc(rconvText(row))+' as made'+(row.estimate?' · estimate':''):'');
 }
 /* ---- The conversion window (Slice 4) --------------------------------------
    One conversion per price row per kind of measure (measureOf(): weight,
@@ -965,7 +1066,7 @@ function convReadBack(p,cb){
     var row=r[0]||null;
     var same=!!row&&row.from_unit===p.from_unit&&Number(row.to_qty)===p.to_qty&&row.to_unit===p.to_unit&&!!row.estimate===p.estimate&&(row.note||null)===p.note;
     cb(row,same);
-  });
+  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default
 }
 function landConv(row){
   for(var i=0;i<convs.length;i++)if(Number(convs[i].ingredient_cost_id)===Number(row.ingredient_cost_id)&&convs[i].from_kind===row.from_kind){convs[i]=row;return;}
@@ -1085,7 +1186,7 @@ function yieldReadBack(p,cb){
     var same=!!row&&n(row.yield_qty)===p.yield_qty&&(row.yield_unit||null)===p.yield_unit&&!!row.yield_estimate===p.yield_estimate
       &&n(row.portion_qty)===p.portion_qty&&(row.portion_unit||null)===p.portion_unit;
     cb(row,same);
-  });
+  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default
 }
 function landYield(row){
   for(var i=0;i<yields.length;i++)if(Number(yields[i].recipe_id)===Number(row.recipe_id)){yields[i]=row;return;}
@@ -1171,8 +1272,29 @@ function rconvPickOld(first){
 /* ruling 7: this page's uses only. Slice 6 adds parent recipes. */
 function rconvUsedText(kind){
   var y=yieldFor(rcv.rec.id),pu=y&&y.portion_qty!=null?RecipeMath.normaliseUnit(y.portion_unit):null;
-  if(kind&&pu&&RecipeMath.measureOf(pu)===kind)return "Used for this recipe's portion ("+fmtAmount(y.portion_qty)+' '+pu+').';
-  return 'Not used on this page yet. Recipes inside recipes and Menu Builder will use it later.';
+  var por=!!(kind&&pu&&RecipeMath.measureOf(pu)===kind);
+  var u=kind?rconvParents(rcv.rec.id,kind):{lines:0,names:[]};
+  var shown=u.names.slice(0,5).join(', ')+(u.names.length>5?' and '+(u.names.length-5)+' more':'');
+  var par=u.lines+' line'+(u.lines===1?'':'s')+' in '+u.names.length+' recipe'+(u.names.length===1?'':'s')+': '+shown+'.';
+  if(por&&u.lines)return "Used for this recipe's portion ("+fmtAmount(y.portion_qty)+' '+pu+') and by '+par;
+  if(por)return "Used for this recipe's portion ("+fmtAmount(y.portion_qty)+' '+pu+').';
+  if(u.lines)return 'Used by '+par;
+  return 'Not used on this page yet. Menu Builder will use it later.';
+}
+/* Slice 6 ruling 10: parent lines - active, not skipped, this recipe inside,
+   this kind; the parent active and the line still in its text. */
+function rconvParents(rid,kind){
+  var n=0,names=[];
+  recipes.forEach(function(rec){
+    var hit=false;
+    linesOf(rec).forEach(function(l){
+      if(l.header)return;var k=l.link;
+      if(!k||k.skip||k.sub_recipe_id==null||Number(k.sub_recipe_id)!==Number(rid)||RecipeMath.measureOf(k.unit)!==kind)return;
+      n++;hit=true;
+    });
+    if(hit)names.push(rec.name);
+  });
+  return {lines:n,names:names};
 }
 function rconvDraft(){
   var raw=String(document.getElementById('rcvQty').value||'').trim();
@@ -1242,7 +1364,7 @@ function rconvReadBack(p,cb){
     var same=!!row&&Number(row.from_qty)===p.from_qty&&row.from_unit===p.from_unit&&Number(row.to_qty)===p.to_qty
       &&row.to_unit===p.to_unit&&!!row.estimate===p.estimate&&(row.note||null)===p.note;
     cb(row,same);
-  });
+  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default
 }
 function landRconv(row){
   for(var i=0;i<rconvs.length;i++)if(Number(rconvs[i].recipe_id)===Number(row.recipe_id)&&rconvs[i].from_kind===row.from_kind){rconvs[i]=row;return;}
@@ -1299,12 +1421,15 @@ function answerOf(r,status){
   return 'unknown';
 }
 function payloadFor(skip){
-  var v=editorValues(),line=lk.line,c=skip?null:costById[v.pick];
+  var v=editorValues(),line=lk.line,sub=skip?null:pickSub,c=skip||sub!=null?null:costById[v.pick];
+  /* Slice 6 ruling 6: BOTH targets always sent (one null), so a switch between
+     a price and a recipe never merges into a row with both set. */
   return {location:LOCATION,recipe_id:Number(lk.rec.id),line_text:line.text,occurrence:line.occurrence,
           component:line.part||null,
           qty:skip?null:v.qty,unit:skip?null:v.unit,
-          ingredient_cost_id:skip?null:Number(c.id),
-          skip:!!skip,linked_name:skip?null:nameOf(c),
+          ingredient_cost_id:c?Number(c.id):null,
+          sub_recipe_id:sub!=null?Number(sub):null,
+          skip:!!skip,linked_name:skip?null:sub!=null?recipeById(sub).name:nameOf(c),
           active:true,updated_at:new Date().toISOString()};
 }
 function landLink(row){
@@ -1318,16 +1443,17 @@ function readBack(p,cb){
     if(!okRows(r,status)){cb(null,false);return;}
     var row=r[0]||null;
     var same=!!row&&row.active===true&&!!row.skip===p.skip&&Number(row.ingredient_cost_id||0)===Number(p.ingredient_cost_id||0)
+      &&Number(row.sub_recipe_id||0)===Number(p.sub_recipe_id||0)
       &&(p.skip||(Number(row.qty)===p.qty&&row.unit===p.unit));
     cb(row,same);
-  });
+  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default
 }
 function saveLink(){writeLink(false);}
 function skipLine(){writeLink(true);}
 function writeLink(skip){
   if(saving||!lk)return;                      // a second tap while one is out does nothing
   var v=editorValues();
-  if(!skip&&!(v.pick!=null&&costById[v.pick]&&v.qty>0&&v.unit))return;
+  if(!skip&&!((v.pick!=null&&costById[v.pick]||pickSub!=null&&recipePickable(pickSub))&&v.qty>0&&v.unit))return;
   var p=payloadFor(skip),oldId=skip?null:lk.oldId,mine=lk;
   lockEditor(true);
   api('POST','recipe_lines',UPSERT,p,function(r,status){
@@ -1370,7 +1496,7 @@ function dismissLink(id){
       delete dismissing[id];
       if(okRows(r2,s2)&&r2[0]&&r2[0].active===false){links=links.filter(function(k){return Number(k.id)!==id;});rerender();showToast('Dismissed');return;}
       setDismissBusy(id,false);showToast('Could not confirm. Tap Dismiss to try again.',true,6000);
-    });
+    },API_TIMEOUT);
   },API_TIMEOUT);
 }
 function setDismissBusy(id,on){var b=document.querySelector('.rc-dismiss[data-id="'+id+'"]');if(b){b.disabled=on;b.textContent=on?'Dismissing…':'Dismiss';}}

@@ -284,15 +284,32 @@ var RecipeMath = (function () {
   //                  from side and the yield's measure on the to side:
   //                  "1 qt weighs 2.1 lb" = from_qty 2.1 lb, to_qty 1 qt.
   //
+  //     recipes      Slice 6, optional: {<recipe id>: {id, name, ingredients,
+  //                  status}} - every recipe the caller can read, archived
+  //                  included. Without it a line linked to a recipe stays
+  //                  'recipe inside', exactly as 5a.
+  //     yields       Slice 6: recipe_yields rows for any recipes; a recipe
+  //                  inside takes the row whose recipe_id is its id (the
+  //                  recipe asked about still takes its own from yield).
+  //     depth        Slice 6: levels above the recipe asked about (default 0;
+  //                  a Menu Builder dish passes 1). Recipes down to depth 6
+  //                  are costed; one at depth 7 reads 'too deep'.
+  //
   //   -> { lines, orphans, total, complete, costed, skipped, notCosted, reasons,
   //        soft, estimate, perYield, yieldUnit, portion, asPrice, ownConversions }
   //     lines     in text order: {header:true, text} or {text, occurrence, part,
-  //               read, link, kind, cost, soft, was, now, conv}
+  //               read, link, kind, cost, soft, was, now, conv, inner}
   //     kind      'not linked' | 'skip' | 'recipe inside' | 'price retired'
   //               | 'renamed' | 'costed' | lineCost()'s reasons
+  //               | with recipes: 'recipe missing' | 'recipe loop' | 'too deep'
+  //               | 'recipe not complete' | 'recipe has no yield'
+  //     inner     null, or on a line linked to a recipe that exists: {id, name,
+  //               archived, complete, yieldUnit, estimate} - the last three null
+  //               when it was never costed (loop, too deep, renamed)
   //     total     unrounded sum of the costed lines (0 when none)
   //     complete  at least one ingredient line, and every one costed or skipped
-  //     soft      [{input:'estimated conversion'|'guessed price'|'estimated yield', text, name}]
+  //     soft      [{input:'estimated conversion'|'guessed price'|'estimated yield'
+  //               |'recipe inside estimate', text, name}]
   //     perYield  unrounded cost of ONE yield unit, or null with no yield -
   //               returned even when incomplete; hiding it is the page's rule
   //     portion   null, or {qty, unit, cost, reason, conv, soft, was, now} -
@@ -335,9 +352,42 @@ var RecipeMath = (function () {
     var qty = num(q), unit = normaliseUnit(u);
     return (qty !== null && isFinite(qty) && qty > 0 && unit) ? { qty: qty, unit: unit } : null;
   }
+  // Slice 6, rule 2: a line linked to a recipe, checked in order; the first
+  // that fails is the line's kind.
+  function innerLine(o, chain, depth, k, ln) {
+    var id = Number(k.sub_recipe_id), r = o.recipes[id] || o.recipes[String(id)];
+    if (!r) { ln.kind = 'recipe missing'; return; }
+    ln.inner = { id: id, name: r.name, archived: r.status === 'archived', complete: null, yieldUnit: null, estimate: null };
+    if (chain.indexOf(id) !== -1) { ln.kind = 'recipe loop'; return; }
+    if (depth + 1 > 6) { ln.kind = 'too deep'; return; }
+    if (normName(k.linked_name) !== normName(r.name)) { ln.kind = 'renamed'; ln.was = k.linked_name; ln.now = r.name; return; }
+    var y = null;
+    (o.yields || []).forEach(function (row) { if (Number(row.recipe_id) === id) y = row; });
+    var sub = costRecipe({ recipeId: id, text: r.ingredients, links: o.links, prices: o.prices,
+                           conversions: o.conversions, recipeConversions: o.recipeConversions,
+                           recipes: o.recipes, yields: o.yields, yield: y, depth: depth + 1 },
+                         chain.concat([id]));
+    ln.inner.complete = sub.complete; ln.inner.yieldUnit = sub.yieldUnit; ln.inner.estimate = sub.estimate;
+    if (!sub.complete) { ln.kind = 'recipe not complete'; return; }
+    if (!sub.asPrice) { ln.kind = 'recipe has no yield'; return; }
+    var rc = null, rcv = null, kd = measureOf(k.unit);
+    (o.recipeConversions || []).forEach(function (c) { if (Number(c.recipe_id) === id && c.from_kind === kd) rc = c; });
+    if (rc) rcv = { from_kind: rc.from_kind, from_qty: Number(rc.from_qty), from_unit: rc.from_unit,
+                    to_qty: Number(rc.to_qty), to_unit: rc.to_unit, estimate: rc.estimate === true };
+    var r2 = lineCost(num(k.qty), k.unit, sub.asPrice, rcv);
+    ln.kind = r2.reason || 'costed';
+    ln.cost = r2.cost; ln.soft = r2.soft; ln.was = r2.was; ln.now = r2.now;
+    if (rc && convert(1, k.unit, sub.yieldUnit) === null && r2.reason !== 'needs a conversion') ln.conv = rc;
+  }
   function recipeCost(o) {
     o = o || {};
+    return costRecipe(o, [Number(o.recipeId)]);
+  }
+  // chain: the ids of the recipe asked about and every recipe it is inside of,
+  // in this call. Internal: never a public input.
+  function costRecipe(o, chain) {
     var prices = o.prices || {}, rid = Number(o.recipeId);
+    var depth = Number(o.depth) || 0;
     var mine = (o.links || []).filter(function (k) { return k.active !== false && Number(k.recipe_id) === rid; });
     var byKey = {};
     mine.forEach(function (k) { byKey[k.line_text + '\u0000' + Number(k.occurrence)] = k; });
@@ -351,11 +401,14 @@ var RecipeMath = (function () {
       cur[key] = true;
       var k = byKey[key] || null;
       var ln = { header: false, text: l.text, occurrence: l.occurrence, part: l.part, read: l.read, link: k,
-                 kind: null, cost: null, soft: [], was: null, now: null, conv: null };
+                 kind: null, cost: null, soft: [], was: null, now: null, conv: null, inner: null };
       var p = k && k.ingredient_cost_id !== null && k.ingredient_cost_id !== undefined ? prices[k.ingredient_cost_id] : null;
       if (!k) ln.kind = 'not linked';
       else if (k.skip) ln.kind = 'skip';
-      else if (k.sub_recipe_id !== null && k.sub_recipe_id !== undefined) ln.kind = 'recipe inside';
+      else if (k.sub_recipe_id !== null && k.sub_recipe_id !== undefined) {
+        if (!o.recipes) ln.kind = 'recipe inside';
+        else innerLine(o, chain, depth, k, ln);
+      }
       // the guards: a retired (or missing) price cannot cost anything; a name
       // changed since the link was made may be a different product (order-ID reuse)
       else if (!p || p.active === false) ln.kind = 'price retired';
@@ -374,7 +427,9 @@ var RecipeMath = (function () {
       if (ln.kind === 'costed') {
         out.costed++;
         out.total += ln.cost;
-        ln.soft.forEach(function (s) { out.soft.push({ input: s, text: ln.text, name: p.name }); });
+        var nm = ln.inner ? ln.inner.name : p.name;
+        ln.soft.forEach(function (s) { out.soft.push({ input: s, text: ln.text, name: nm }); });
+        if (ln.inner && ln.inner.estimate) out.soft.push({ input: 'recipe inside estimate', text: ln.text, name: nm });
       } else if (ln.kind === 'skip') {
         out.skipped++;
       } else {
