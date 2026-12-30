@@ -140,7 +140,7 @@
 
 <div class="header">
   <div class="header-row">
-    <a class="home-link" href="index.html">← Home</a>
+    <a class="home-link" id="homeLink" href="index.html" onclick="return toHome(event)">← Home</a>
     <h1>Ingredient <span>Costs</span></h1>
     <div class="lock-tag">🔒 Manager</div>
   </div>
@@ -1487,9 +1487,33 @@ document.getElementById('histModal').addEventListener('click',function(e){if(e.t
    page, never confirm()); Stay changes nothing; Go closes the ask, then leaves. */
 var RECIPES_URL='tempest_recipe_costing.html';
 function goTo(url){location.href=url;}
+/* Slice 7 ruling 9: while a price save (savingKey, which Retire also holds) or a
+   price-history row (histOut) is still out, both exits hold and say so. The
+   hold writes nothing and locks nothing. */
+function stillSaving(){return Object.keys(savingKey).length>0||Object.keys(histOut).length>0;}
+var leaveFrom='tabRecipes';
+function askMode(hold){
+  document.getElementById('leaveTitle').textContent=hold?'Still saving':'Go to Recipes?';
+  document.getElementById('leaveStay').textContent=hold?'OK':'Stay';
+  document.getElementById('leaveGo').style.display=hold?'none':'';
+}
+function showHold(from,again){
+  leaveFrom=from;askMode(true);
+  document.getElementById('leaveBody').textContent='A price is still saving. Leaving now can lose its price history. Wait until it says saved, then tap '+again+' again.';
+  document.getElementById('leaveModal').classList.add('show');
+  document.getElementById('leaveStay').focus();
+}
+function toHome(e){
+  if(!stillSaving())return true;               // goes exactly as before, no invoice ask
+  if(e)e.preventDefault();
+  showHold('homeLink','← Home');
+  return false;
+}
 function toRecipes(e){
+  if(stillSaving()){if(e)e.preventDefault();showHold('tabRecipes','Recipes');return false;}
   if(invMode!=='invoice')return true;          // Setting up: the link just goes
   if(e)e.preventDefault();
+  leaveFrom='tabRecipes';askMode(false);
   var d=shortDate(invDate||today());
   document.getElementById('leaveBody').textContent=(invRef?"You're working invoice "+invRef+' ('+d+').':"You're working an invoice with no number yet ("+d+').')
     +' Going to Recipes clears it here; set it again when you come back.';
@@ -1497,8 +1521,8 @@ function toRecipes(e){
   document.getElementById('leaveStay').focus();
   return false;
 }
-function stayHere(){document.getElementById('leaveModal').classList.remove('show');document.getElementById('tabRecipes').focus();}
-function leaveForRecipes(){document.getElementById('leaveModal').classList.remove('show');goTo(RECIPES_URL);}
+function stayHere(){document.getElementById('leaveModal').classList.remove('show');document.getElementById(leaveFrom).focus();}
+function leaveForRecipes(){if(stillSaving()){showHold('tabRecipes','Recipes');return;}document.getElementById('leaveModal').classList.remove('show');goTo(RECIPES_URL);}
 document.getElementById('leaveModal').addEventListener('click',function(e){if(e.target===this)stayHere();});
 
 boot();

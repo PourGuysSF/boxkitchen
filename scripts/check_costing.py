@@ -94,7 +94,7 @@ SCENARIOS = ("ok", "slow", "fail", "empty", "ledgerslow", "ledgerfail",
              # B4.3 Recipe Costing, slice 1 - the price list notices a rename
              "renamed",
              # B4.3 Recipe Costing, slice 7 - the Ingredients | Recipes tabs, and the ask
-             "tabs", "leave")
+             "tabs", "leave", "hold")
 
 # B4.3 slice 7: deliberate breaks of the tabs and the ask, each of which must
 # be caught by the scenarios named
@@ -102,9 +102,14 @@ BREAKS = [
     ("the ask skipped in invoice mode", "  if(invMode!=='invoice')return true;", "  return true;", ("leave",)),
     ("the ask shown in Setting up", "  if(invMode!=='invoice')return true;          // Setting up: the link just goes\n", "", ("leave",)),
     ("Go to Recipes leaving with the ask still open",
-     "function leaveForRecipes(){document.getElementById('leaveModal').classList.remove('show');goTo(RECIPES_URL);}",
-     "function leaveForRecipes(){goTo(RECIPES_URL);document.getElementById('leaveModal').classList.remove('show');}", ("leave",)),
+     "document.getElementById('leaveModal').classList.remove('show');goTo(RECIPES_URL);}",
+     "goTo(RECIPES_URL);document.getElementById('leaveModal').classList.remove('show');}", ("leave",)),
     ("Stay changing the invoice", "function stayHere(){", "function stayHere(){invMode='manual';", ("leave",)),
+    # ruling 9: the hold
+    ("the hold removed from the tab", "  if(stillSaving()){if(e)e.preventDefault();showHold('tabRecipes','Recipes');return false;}\n", "", ("hold",)),
+    ("the hold removed from ← Home", "  if(!stillSaving())return true;", "  return true;", ("hold",)),
+    ("the hold ignoring histOut", "return Object.keys(savingKey).length>0||Object.keys(histOut).length>0;", "return Object.keys(savingKey).length>0;", ("hold",)),
+    ("the hold still on after everything has settled", "function stillSaving(){return ", "function stillSaving(){return true||", ("hold",)),
     ("a tab under 44px", ".cost-tabs .mode-btn{min-height:44px;", ".cost-tabs .mode-btn{min-height:30px;", ("tabs",)),
 ]
 
@@ -496,8 +501,78 @@ RUNNER = r"""
       $('tabRecipes').click();
       ok('leave: the no-number words', $('leaveBody').textContent==="You're working an invoice with no number yet ("+shortDate(invDate)+"). Going to Recipes clears it here; set it again when you come back.", $('leaveBody').textContent);
       $('leaveStay').click();
-      ok('leave: ← Home never asks', !$('.home-link')&&!document.querySelector('.home-link').getAttribute('onclick'));
+      var nh=NAV.length;$('homeLink').click();
+      ok('leave: ← Home never asks (invoice set, nothing saving): it just goes', NAV.length===nh+1&&NAV[nh].let&&!$('leaveModal').classList.contains('show'));
       onlyGets('leave');
+    });
+  }
+
+  if(H.scen==='hold'){
+    var hsnap=function(){return JSON.stringify([invMode,invRef,invDate,invFolded,runCounts]);},hb,hn;
+    var hShown=function(){return $('leaveModal').classList.contains('show');};
+    var HOLD='A price is still saving. Leaving now can lose its price history. Wait until it says saved, then tap ';
+    var settle=function(){step(function(){});step(function(){});step(function(){});step(function(){});};
+    step(function(){});
+    step(function(){ goTo=function(u){WENT.push({u:u});}; openEdit(502); });
+    step(function(){ set('fPrice','21'); H.nextWrite.push('hang'); H.nextHistWrite.push('hang'); $('saveBtn').click(); });
+    settle();
+    step(function(){
+      closeEdit();
+      ok('hold: (a price save is still out after Cancel)', Object.keys(savingKey).length>0, JSON.stringify(savingKey));
+      hb=hsnap(); hn=H.reqs.length; var nav0=NAV.length;
+      $('tabRecipes').click();
+      ok('hold: Recipes does not leave', WENT.length===0&&NAV.length===nav0+1&&!NAV[nav0].let);
+      ok('hold: Recipes shows the hold', hShown()&&$('leaveTitle').textContent==='Still saving'&&$('leaveBody').textContent===HOLD+'Recipes again.', $('leaveBody').textContent);
+      ok('hold: only OK, no Go to Recipes', $('leaveStay').textContent==='OK'&&!visible($('leaveGo')));
+      ok('hold: OK takes focus', document.activeElement===$('leaveStay'));
+      $('leaveStay').click();
+      ok('hold: OK closes it and changes nothing', !hShown()&&hsnap()===hb);
+      ok('hold: focus back on the Recipes tab', document.activeElement===$('tabRecipes'));
+      $('homeLink').click();
+      ok('hold: ← Home does not leave', NAV.length===nav0+2&&!NAV[nav0+1].let);
+      ok('hold: ← Home shows the hold, ending then tap ← Home again', hShown()&&$('leaveBody').textContent===HOLD+'← Home again.', $('leaveBody').textContent);
+      $('leaveStay').click();
+      ok('hold: OK from ← Home changes nothing, focus back on ← Home', !hShown()&&hsnap()===hb&&document.activeElement===$('homeLink'));
+      ok('hold: the hold sends no request', H.reqs.length===hn, (H.reqs.length-hn)+' new');
+      H.timeoutAll();
+    });
+    settle();
+    step(function(){
+      ok('hold: (the price has answered, its history row is still out)', Object.keys(savingKey).length===0&&Object.keys(histOut).length>0, JSON.stringify([savingKey,histOut]));
+      var nav0=NAV.length;$('tabRecipes').click();
+      ok('hold: a history row still out still holds', hShown()&&$('leaveTitle').textContent==='Still saving'&&!NAV[nav0].let&&WENT.length===0);
+      $('leaveStay').click();
+      H.timeoutAll();
+    });
+    settle();
+    step(function(){
+      ok('hold: (everything has settled)', Object.keys(savingKey).length===0&&Object.keys(histOut).length===0, JSON.stringify([savingKey,histOut]));
+      var nav0=NAV.length;$('tabRecipes').click();
+      ok('hold: settled, Setting up - Recipes just goes', NAV.length===nav0+1&&NAV[nav0].let&&!hShown());
+      $('homeLink').click();
+      ok('hold: settled - ← Home goes, no ask', NAV.length===nav0+2&&NAV[nav0+1].let&&!hShown());
+      openEdit(502);
+    });
+    step(function(){ $('invInvoiceBtn').click(); set('invRef','INV1'); });
+    step(function(){ set('fPrice','22'); H.nextWrite.push('hang'); $('saveBtn').click(); });
+    settle();
+    step(function(){
+      closeEdit();
+      $('tabRecipes').click();
+      ok('hold: invoice mode with a save out - the hold comes first, not the invoice ask', hShown()&&$('leaveTitle').textContent==='Still saving'&&!visible($('leaveGo')));
+      $('leaveStay').click();
+      H.timeoutAll();
+    });
+    settle();
+    step(function(){
+      ok('hold: (settled again)', !stillSaving(), JSON.stringify([savingKey,histOut]));
+      $('tabRecipes').click();
+      ok('hold: settled in invoice mode - ruling 4\'s ask, with Go to Recipes', hShown()&&$('leaveTitle').textContent==='Go to Recipes?'&&$('leaveStay').textContent==='Stay'&&visible($('leaveGo')));
+      $('leaveStay').click();
+      var nav0=NAV.length;$('homeLink').click();
+      ok('hold: settled in invoice mode - ← Home goes with no invoice ask', NAV[nav0].let&&!hShown());
+      ok('hold: window.confirm never called', H.confirms===0, 'confirms='+H.confirms);
+      ok('hold: no write but the two price saves and their history rows', H.reqs.filter(function(r){return r.m!=='GET';}).every(function(r){return /ingredient_costs|ingredient_price_history/.test(r.u);}));
     });
   }
 
