@@ -10,6 +10,14 @@ Boxkitchen is a live production site used during service. Never run write/deploy
 
 **`index.html` is the hub.** Each other page (`tempest_*.html`, `recipe_dashboard.html`) is a self-contained tool.
 
+**Recipe Costing is two files shown as two tabs** — `tempest_costing.html` (Ingredients) and
+`tempest_recipe_costing.html` (Recipes), linked by an Ingredients | Recipes bar. Manager mode is
+shared through `sessionStorage['boxkitchen_mgr']`, so the PIN is asked once. The Recipes page is the
+only writer of its four tables (`recipe_lines`, `ingredient_conversions`, `recipe_conversions`,
+`recipe_yields`) and never writes `Recipes`. A recipe used inside another
+(`recipe_lines.sub_recipe_id`, on delete restrict) can't be hard-deleted in the Recipe Database,
+which says *Delete failed*. Plan: `docs/recipe-costing.md`.
+
 **Backend is Supabase, accessed directly from the browser** via its PostgREST REST API — there is no server-side code in this repo. Every page embeds the **same** Supabase project URL and anon key inline and defines its own copy of a helper:
 
 ```js

@@ -125,8 +125,13 @@ libraries). PR #74 also shipped the `tempest_notes.html` delete-confirmation mes
   - Last done line (Prep + Line) and KIT READY on Line AM — live (#193, #194, #195). Plan: `docs/last-done.md`.
 - **B2. Prep hand-off email notification** (roadmap #3) — reuses A4's plumbing. [Time]
 - **B3. Inventory Guide** (coming-soon card; roadmap #4 monthly inventory). [Cost]
-- **B4. Recipe Costing v1** (coming-soon card; roadmap #5) — manual pricing tied to
-  invoices; live food cost. Depends on recipes being complete. [Cost][Sellable]
+- **B4. Recipe Costing v1** (roadmap #5). The Recipe Costing tile (manager PIN) has two tabs:
+  **Ingredients** — `tempest_costing.html`, the price list with invoice entry (plan
+  `docs/costing-bulk-entry.md`); **Recipes** — `tempest_recipe_costing.html` (B4.3): each house
+  recipe's batch cost, cost per yield unit and per portion, recipes inside recipes (plan
+  `docs/recipe-costing.md`). B4.3 PRs #171, #177, #181, #187, #200, #202, #203, #209 and the
+  Slice 7 tabs PR. Costing doesn't wait for complete recipes: each recipe says what's missing.
+  Next: Slice 7b (Download). Plate cost: Menu Builder (B7) and the next plan. [Cost][Sellable]
 - **✅ B5. Kits — DONE 2026-11-08 (PRs #168, #174, #178, #182, #184).** Live
   `tempest_kits.html`, unlocked in Recipes & Reference: the Line PM kits (9 since the November menu update, #196), each one's
   numbered containers read live and read-only from the Recipe Database, with what is left
