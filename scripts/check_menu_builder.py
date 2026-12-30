@@ -51,7 +51,9 @@ SCENARIOS = ("gate", "empty", "loadfail", "list", "create", "createlost",
              # Slice 4: the numbers
              "lnum", "ltype", "lrows", "lnoload", "lprint",
              # Slice 4b: Download for Excel
-             "lxlsx", "lxfail", "lxwait")
+             "lxlsx", "lxfail", "lxwait",
+             # Slice 5: costs from Recipe Costing
+             "lrc", "lrcload")
 
 
 def find_chrome():
@@ -192,6 +194,71 @@ XLSX_DRAFTS = [d(15, "Nonna's Ragù", "ready", 15, notes="First line\nsecond lin
 XLSX_LINES = [ln(81, 15, 1, own="Ragù base", qty=1, unit="each", gq=1, gu="each", gp=4.206),
               ln(82, 16, 1, own="=1+1", skip=True)]
 
+# Slice 5: Recipe Costing's tables, served only in the lrc scenarios (so no
+# old assertion moves). Checked against the real recipe-math.js by the planner
+# (MENU-SLICE-5-TICKET, "The fixtures").
+def cv(i, cost, kind, fq, fu, tq, tu, est):
+    return {"id": i, "location": "Tempest", "ingredient_cost_id": cost, "from_kind": kind,
+            "from_qty": fq, "from_unit": fu, "to_qty": tq, "to_unit": tu, "estimate": est,
+            "note": None, "updated_at": "2026-12-30T10:00:00Z"}
+
+def rk(i, recipe, text, qty=None, unit=None, cost=None, sub=None, linked=None, skip=False):
+    return {"id": i, "location": "Tempest", "recipe_id": recipe, "line_text": text, "occurrence": 1,
+            "qty": qty, "unit": unit, "ingredient_cost_id": cost, "sub_recipe_id": sub,
+            "skip": skip, "linked_name": linked, "active": True}
+
+def ry(i, recipe, q, u, est=False, pq=None, pu=None):
+    return {"id": i, "location": "Tempest", "recipe_id": recipe, "yield_qty": q, "yield_unit": u,
+            "yield_estimate": est, "portion_qty": pq, "portion_unit": pu,
+            "updated_at": "2026-12-30T10:00:00Z"}
+
+def rct(i, name, text):
+    r = rc(i, name, "Sauce")
+    r["ingredients"] = text
+    return r
+
+RC_CONVS = [cv(1, 1, "volume", 1, "cup", 0.25, "lb", False),     # V1 cheese
+            cv(2, 2, "weight", 8, "oz", 1, "cup", True),        # V2 oil, an estimate
+            cv(3, 4, "weight", 1, "oz", 0.1, "lb", False)]      # V3 parsley, no longer matches
+RC_RECIPES = [rct(301, "Fixture Mayo", "2 each Eggs\n18 fl oz Olive oil\nSalt to taste"),
+              rct(302, "Fixture Pesto", "2 bunch Parsley\n4 fl oz Olive oil\n1 oz Saffron"),
+              rct(303, "Fixture Stock", "4 each Eggs"),
+              rct(304, "Fixture Sauce", "1 cup Fixture Mayo\n1 each Eggs"),
+              rct(305, "Fixture Glaze", "1 each Eggs")]
+RC_RECIPES += [rct(310 + k, "Deep %d" % k, "1 each Deep %d" % (k + 1) if k < 7 else "1 each Eggs")
+               for k in range(1, 8)]
+RC_LINKS = [rk(1, 301, "2 each Eggs", 2, "each", 3, linked="Eggs"),
+            rk(2, 301, "18 fl oz Olive oil", 18, "fl oz", 2, linked="Olive oil"),
+            rk(3, 301, "Salt to taste", skip=True),
+            rk(4, 302, "2 bunch Parsley", 2, "bunch", 4, linked="Parsley"),
+            rk(5, 302, "4 fl oz Olive oil", 4, "fl oz", 2, linked="Olive oil"),
+            rk(6, 302, "1 oz Saffron", 1, "oz", 7, linked="Saffron"),
+            rk(7, 303, "4 each Eggs", 4, "each", 3, linked="Eggs"),
+            rk(8, 304, "1 cup Fixture Mayo", 1, "cup", sub=301, linked="Fixture Mayo"),
+            rk(9, 304, "1 each Eggs", 1, "each", 3, linked="Eggs"),
+            rk(10, 305, "1 each Eggs", 1, "each", 3, linked="Eggs")]
+RC_LINKS += [rk(10 + k, 310 + k, "1 each Deep %d" % (k + 1), 1, "each", sub=311 + k, linked="Deep %d" % (k + 1))
+             for k in range(1, 7)]
+RC_LINKS += [rk(17, 317, "1 each Eggs", 1, "each", 3, linked="Eggs")]
+RC_YIELDS = [ry(1, 301, 2, "cup", pq=6, pu="oz"), ry(2, 302, 1, "cup"), ry(3, 303, 1, "qt", True),
+             ry(4, 304, 1, "cup")] + [ry(4 + k, 310 + k, 1, "each") for k in range(1, 8)]
+RC_RCONVS = [{"id": 1, "location": "Tempest", "recipe_id": 301, "from_kind": "weight", "from_qty": 12,
+              "from_unit": "oz", "to_qty": 1, "to_unit": "cup", "estimate": True, "note": None,
+              "updated_at": "2026-12-30T10:00:00Z"}]
+RC_DRAFTS = [d(17, "RC Raw", "idea", 12), d(18, "RC Recipes", "idea", 20)]
+RC_LINES = [ln(91, 17, 1, 1, 1, "cup", "Shredded jack cheese"),
+            ln(92, 17, 2, 2, 2, "oz", "Olive oil"),
+            ln(93, 17, 3, 4, 2, "oz", "Parsley"),
+            ln(101, 18, 1, qty=1, unit="cup", recipe=301, linked="Fixture Mayo", est=0.4),
+            ln(102, 18, 2, qty=6, unit="oz", recipe=301, linked="Fixture Mayo"),
+            ln(103, 18, 3, qty=2, unit="oz", recipe=302, linked="Fixture Pesto", est=0.75),
+            ln(104, 18, 4, qty=1, unit="cup", recipe=303, linked="Fixture Stock"),
+            ln(105, 18, 5, qty=1, unit="cup", recipe=304, linked="Fixture Sauce"),
+            ln(106, 18, 6, qty=2, unit="oz", recipe=303, linked="Fixture Stock", est=0.3),
+            ln(107, 18, 7, qty=1, unit="each", recipe=305, linked="Fixture Glaze"),
+            ln(108, 18, 8, qty=1, unit="each", recipe=311, linked="Deep 1"),
+            ln(109, 18, 9, qty=2, unit="oz", recipe=201, linked="Squash Aioli", est=0.5)]
+
 GATE_RE = re.compile(r"window\.location\.replace\('index\.html'\)")
 
 HARNESS = r"""
@@ -202,9 +269,14 @@ HARNESS = r"""
   var FX=__FIXTURES__;
   var reqs=[],deferred=[];
   var T={menu_drafts:(SCEN==='empty'||SCEN==='create'||SCEN==='createlost'||SCEN==='createdrop'||SCEN==='createblind')?[]:FX.drafts,
-         menu_draft_lines:SCEN.charAt(0)==='l'&&SCEN!=='list'&&SCEN!=='loadfail'?FX.lines:[],ingredient_costs:FX.costs,order_items:FX.orderItems,Recipes:FX.recipes};
+         menu_draft_lines:SCEN.charAt(0)==='l'&&SCEN!=='list'&&SCEN!=='loadfail'?FX.lines:[],ingredient_costs:FX.costs,order_items:FX.orderItems,Recipes:FX.recipes,
+         /* Slice 5: Recipe Costing's four tables, read only, empty unless lrc* */
+         recipe_lines:[],ingredient_conversions:[],recipe_yields:[],recipe_conversions:[]};
   if(SCEN.charAt(0)==='l'&&SCEN!=='list'&&SCEN!=='loadfail')T.menu_drafts=T.menu_drafts.concat(FX.extraDrafts);
   if(SCEN==='lxlsx'){T.menu_drafts=T.menu_drafts.concat(FX.xlsxDrafts);T.menu_draft_lines=T.menu_draft_lines.concat(FX.xlsxLines);}
+  if(SCEN.indexOf('lrc')===0){T.menu_drafts=T.menu_drafts.concat(FX.rc.drafts);T.menu_draft_lines=T.menu_draft_lines.concat(FX.rc.lines);
+    T.Recipes=T.Recipes.concat(FX.rc.recipes);T.recipe_lines=FX.rc.links;T.ingredient_conversions=FX.rc.convs;
+    T.recipe_yields=FX.rc.yields;T.recipe_conversions=FX.rc.rconvs;}
   if(SCEN!=='gate')sessionStorage.setItem('boxkitchen_mgr','1');else sessionStorage.removeItem('boxkitchen_mgr');
   window.__h={scen:SCEN,reqs:reqs,fails:[],log:[],tables:T,confirmMsgs:[],confirmReturn:true,refused:[],
     next:[],        /* read fates, in order: 'err' no answer */
@@ -381,7 +453,7 @@ RUNNER = r"""
     if(!steps.length){
       /* every scenario: nothing deleted, nothing but menu_drafts touched */
       ok('no DELETE was ever sent',H.reqs.every(function(r){return r.m!=='DELETE';}));
-      ok('only the page\'s five tables were asked',H.reqs.every(function(r){return ['menu_drafts','menu_draft_lines','ingredient_costs','order_items','Recipes'].indexOf(r.t)>-1;}),JSON.stringify(H.reqs.map(function(r){return r.t;})));
+      ok('only the page\'s five tables and Recipe Costing\'s four were asked',H.reqs.every(function(r){return ['menu_drafts','menu_draft_lines','ingredient_costs','order_items','Recipes','recipe_lines','ingredient_conversions','recipe_yields','recipe_conversions'].indexOf(r.t)>-1;}),JSON.stringify(H.reqs.map(function(r){return r.t;})));
       ok('writes go to menu_drafts and menu_draft_lines only',writes().every(function(r){return r.t==='menu_drafts'||r.t==='menu_draft_lines';}));
       ok('the table never refused a write (its checks all held)',H.refused.length===0,JSON.stringify(H.refused));
       ok('no write ever went to another location',writes().every(function(r){return r.m!=='POST'||r.body.location==='Tempest';}));
@@ -1609,6 +1681,137 @@ RUNNER = r"""
     step(function(){printMode(true);ok('lprint: Download for Excel is a link-btn like Print the menu, and no page print rule shows it',byId('xlsxBtn').className===byId('printMenu').className&&/\blink-btn\b/.test(byId('xlsxBtn').className)&&disp(byId('xlsxBtn'))===disp(byId('printMenu')),byId('xlsxBtn').className);printMode(false);});
     step(function(){ok('lprint: both Print buttons are 44px or taller and locked with the rest',LOCK_IDS.indexOf('printMenu')>-1&&LOCK_IDS.indexOf('printDishBtn')>-1&&byId('printMenu').getBoundingClientRect().height>=44);});
   }
+  if(S==='lrc'){
+    /* Slice 5: every line of both fixture dishes, against the ticket's tables,
+       and each cost EXACTLY equal to the shared math's own result. */
+    function L(i){return T.menu_draft_lines.filter(function(r){return r.id===LID(i);})[0];}
+    function cents(x){return Math.round(x*100)/100;}
+    function rcIn(id,depth){var r=recipeById[id];return RecipeMath.recipeCost({recipeId:id,text:r.ingredients,links:T.recipe_lines,prices:priceMap,
+      conversions:T.ingredient_conversions,yield:yieldFor(id),recipeConversions:T.recipe_conversions,recipes:recipeById,yields:T.recipe_yields,depth:depth});}
+    function chk(i,tag,kind,cost,o){
+      var s=lineState(L(i));o=o||{};
+      var got={kind:s.kind,cost:s.kind==='costed'?cents(s.res.cost):null,rc:!!s.rc,soft:!!s.rcSoft,why:s.rcWhy||null,conv:s.res&&s.res.via?convText(s.res.via)+(s.res.via.estimate?' · estimate':''):null,
+        rconv:s.rconv?rconvText(s.rconv)+(s.rconv.estimate?' · estimate':''):null,reason:s.kind==='costed'?null:whyWords(s)};
+      var want={kind:kind,cost:cost,rc:!!o.rc,soft:!!o.soft,why:o.why||null,conv:o.conv||null,rconv:o.rconv||null,reason:o.reason||null};
+      ok('lrc: '+tag,JSON.stringify(got)===JSON.stringify(want),JSON.stringify(got));
+      return s;
+    }
+    step(function(){
+      ok('lrc: the eight reads all landed',linesLoaded&&!linesError);
+      chk(91,'RC Raw 1: 1 cup cheese via 1 cup = 0.25 lb, $1.00','costed',1,{conv:'1 cup = 0.25 lb'});
+      var s2=chk(92,'RC Raw 2: 2 oz oil via an estimated conversion, $0.50','costed',0.5,{conv:'8 oz = 1 cup · estimate'});
+      ok('lrc: RC Raw 2 is soft: estimated conversion',JSON.stringify(s2.res.soft)==='["estimated conversion"]');
+      chk(93,'RC Raw 3: parsley conversion no longer matches','conversion no longer matches',null,{reason:'conversion no longer matches — was lb, now bunch'});
+      var s1=chk(101,'RC Recipes 1: Fixture Mayo by Recipe Costing, $2.50','costed',2.5,{rc:true});
+      ok('lrc: line 1 = lineCost(1 cup, the recipe as a price), exactly',s1.res.cost===RecipeMath.lineCost(1,'cup',rcIn(301,1).asPrice,null).cost,s1.res.cost);
+      ok('lrc: line 1 keeps its typed estimate, unused',L(101).estimate_cost===0.4&&s1.res.cost!==0.4);
+      var s2r=chk(102,'RC Recipes 2: 6 oz Mayo through 1 cup = 12 oz, soft, $1.25','costed',1.25,{rc:true,soft:true,rconv:'1 cup = 12 oz · estimate'});
+      ok('lrc: line 2 = Recipe Costing\'s own portion figure, to the cent and exactly',s2r.res.cost===rcIn(301,0).portion.cost&&cents(rcIn(301,0).portion.cost)===1.25,s2r.res.cost);
+      chk(103,'RC Recipes 3: Pesto not complete, on the estimate','costed',0.75,{why:'not complete (1 of 3 lines not costed)'});
+      chk(104,'RC Recipes 4: Stock 1 cup, estimated yield, $0.25','costed',0.25,{rc:true,soft:true});
+      chk(105,'RC Recipes 5: Sauce, a recipe inside a recipe, $2.75','costed',2.75,{rc:true});
+      chk(106,'RC Recipes 6: Stock in oz needs a conversion, on the estimate','costed',0.3,{why:'needs a conversion — Fixture Stock is made by the qt'});
+      chk(107,'RC Recipes 7: Glaze has no Makes, no estimate','no estimate yet',null,{why:'no Makes yet',reason:'no estimate yet'});
+      chk(108,'RC Recipes 8: Deep 1 too deep from a dish, no estimate','no estimate yet',null,{why:'not complete (1 of 1 line not costed)',reason:'no estimate yet'});
+      chk(109,'RC Recipes 9: Squash Aioli not started, on the estimate','costed',0.5,{why:'not started'});
+      /* the proofs */
+      var d0=rcIn(311,0),d1=rcIn(311,1);
+      ok('lrc: proof: Recipe Costing (depth 0) costs Deep 1 complete at $0.25',d0.complete&&cents(d0.total)===0.25,d0.total);
+      ok('lrc: proof: from a dish (depth 1) Deep 1 is not complete',!d1.complete);
+      ok('lrc: proof: an incomplete recipe\'s partial total is never used (Deep 1 asPrice is $0, Pesto $2.00)',d1.asPrice&&d1.asPrice.pack_price===0&&rcIn(302,1).asPrice.pack_price===2&&lineState(L(108)).kind!=='costed'&&lineState(L(103)).res.cost===0.75);
+      ok('lrc: a Recipe Costing estimate is never a typed estimate',lineState(L(102)).res.soft.indexOf('your estimate')<0&&lineState(L(101)).res.soft.indexOf('your estimate')<0);
+      var tr=dishTotal(findDraft(DID(17)),linesOf(DID(17))),tc=dishTotal(findDraft(DID(18)),linesOf(DID(18)));
+      ok('lrc: RC Raw total 1.5, at least, estimated conversion: Olive oil',tr.perPlate===1.5&&tr.atLeast&&tr.notCosted.length===1&&JSON.stringify(tr.soft)==='{"guesses":[],"estimates":[]}'&&JSON.stringify(tr.softRc)==='{"convs":["Olive oil"],"rcs":[]}',tr.perPlate+' '+JSON.stringify(tr.softRc));
+      ok('lrc: RC Recipes total 8.299999999999997, 2 not costed',tc.perPlate===8.299999999999997&&tc.atLeast&&tc.notCosted.length===2,tc.perPlate);
+      ok('lrc: RC Recipes soft: 3 estimates, 2 Recipe Costing estimates',JSON.stringify(tc.soft)==='{"guesses":[],"estimates":["Fixture Pesto","Fixture Stock","Squash Aioli"]}'&&JSON.stringify(tc.softRc)==='{"convs":[],"rcs":["Fixture Mayo","Fixture Stock"]}',JSON.stringify(tc.softRc));
+      var j1=judge(tr,12,26,28),j2=judge(tc,20,26,28);
+      ok('lrc: RC Raw 12.5%, not judged, at least $5.50',j1.shown===12.5&&j1.verdict==null&&j1.suggest==='at least $5.50',JSON.stringify(j1));
+      ok('lrc: RC Recipes 41.5%, over, at least $30.00',j2.shown===41.5&&j2.verdict==='over'&&j2.suggest==='at least $30.00',JSON.stringify(j2));
+      ok('lrc: the four Recipe Costing tables were read once each, GET, Tempest',['recipe_lines','ingredient_conversions','recipe_yields','recipe_conversions'].every(function(t){var r=H.reqs.filter(function(x){return x.t===t;});return r.length===1&&r[0].m==='GET'&&r[0].q.location==='eq.Tempest';}));
+      ok('lrc: no request but GET, anywhere',H.reqs.every(function(r){return r.m==='GET';}));
+      /* the list rows */
+      function lr2(n){var r=rowNamed(n);return r?[r.querySelector('.ing-pack').textContent,(r.querySelector('.mb-row-more')||{}).textContent||''].join(' / '):'(none)';}
+      ok('lrc: list row RC Raw',lr2('RC Raw')==='at least $1.50 plate · $12.00 · at least 12.5% · not judged yet / 1 line not costed · includes 1 estimated conversion',lr2('RC Raw'));
+      ok('lrc: list row RC Recipes',lr2('RC Recipes')==='at least $8.30 plate · $20.00 · at least 41.5% · over / 2 lines not costed · includes 3 estimates, 2 Recipe Costing estimates',lr2('RC Recipes'));
+      click(rowNamed('RC Recipes'));
+    });
+    function parts(i){var r=lrow(i);if(!r)return '(none)';var n=r.querySelector('.mb-line-n'),sb=r.querySelector('.mb-line-s'),c=r.querySelector('.mb-line-cost'),h=n.querySelector('.mb-why');
+      return [n.textContent,sb?sb.textContent:'',c?c.textContent:'',h?'HL:'+h.textContent:'plain'].join(' | ');}
+    var ROWS={
+      91:'1 cup Shredded jack cheese | Cooks Produce · via 1 cup = 0.25 lb as bought | $1.00 | plain',
+      92:'2 oz Olive oil · estimated conversion | Birite · via 8 oz = 1 cup as bought · estimate | $0.50 | HL:estimated conversion',
+      93:'2 oz Parsley · conversion no longer matches — was lb, now bunch | Cooks Produce |  | HL:conversion no longer matches — was lb, now bunch',
+      101:'1 cup Fixture Mayo · Recipe Costing | house recipe · your estimate was $0.40 | $2.50 | plain',
+      102:'6 oz Fixture Mayo · Recipe Costing estimate | house recipe · via 1 cup = 12 oz as made · estimate | $1.25 | HL:Recipe Costing estimate',
+      103:'2 oz Fixture Pesto · your estimate | house recipe · Recipe Costing: not complete (1 of 3 lines not costed) | $0.75 | HL:your estimate',
+      104:'1 cup Fixture Stock · Recipe Costing estimate | house recipe | $0.25 | HL:Recipe Costing estimate',
+      105:'1 cup Fixture Sauce · Recipe Costing | house recipe | $2.75 | plain',
+      106:'2 oz Fixture Stock · your estimate | house recipe · Recipe Costing: needs a conversion — Fixture Stock is made by the qt | $0.30 | HL:your estimate',
+      107:'1 each Fixture Glaze · no estimate yet | house recipe · Recipe Costing: no Makes yet |  | HL:no estimate yet',
+      108:'1 each Deep 1 · no estimate yet | house recipe · Recipe Costing: not complete (1 of 1 line not costed) |  | HL:no estimate yet',
+      109:'2 oz Squash Aioli · your estimate | house recipe · Recipe Costing: not started | $0.50 | HL:your estimate'};
+    step(function(){
+      [101,102,103,104,105,106,107,108,109].forEach(function(i){ok('lrc: row '+i,parts(i)===ROWS[i],parts(i));});
+      var tt=totalText();
+      ok('lrc: RC Recipes total',/^At least \$8\.30 a plate/.test(tt)&&/at least 41\.5% · over/.test(tt)&&/Suggested at least \$30\.00/.test(tt)&&tt.indexOf('includes 3 estimates, 2 Recipe Costing estimates')>-1&&tt.indexOf('estimates: Fixture Pesto, Fixture Stock, Squash Aioli · Recipe Costing estimates: Fixture Mayo, Fixture Stock')>-1,tt);
+      var pt=byId('printDish').textContent;
+      ok('lrc: paper carries every new word',['Recipe Costing estimate','your estimate was $0.40','via 1 cup = 12 oz as made · estimate','Recipe Costing: not complete (1 of 3 lines not costed)','Recipe Costing: needs a conversion — Fixture Stock is made by the qt','Recipe Costing: no Makes yet','Recipe Costing: not started','includes 3 estimates, 2 Recipe Costing estimates'].every(function(w){return pt.indexOf(w)>-1;}),pt);
+      closeDish(true);
+    });
+    step(function(){click(rowNamed('RC Raw'));});
+    step(function(){
+      [91,92,93].forEach(function(i){ok('lrc: row '+i,parts(i)===ROWS[i],parts(i));});
+      var tt=totalText();
+      ok('lrc: RC Raw total',/^At least \$1\.50 a plate/.test(tt)&&/at least 12\.5% · not judged yet \(1 line not costed\)/.test(tt)&&/Suggested at least \$5\.50/.test(tt)&&tt.indexOf('includes 1 estimated conversion')>-1&&tt.indexOf('estimated conversion: Olive oil')>-1,tt);
+      var pt=byId('printDish').textContent;
+      ok('lrc: paper: RC Raw words',['via 1 cup = 0.25 lb as bought','estimated conversion','via 8 oz = 1 cup as bought · estimate','conversion no longer matches — was lb, now bunch'].every(function(w){return pt.indexOf(w)>-1;}),pt);
+      closeDish(true);
+    });
+    /* the Excel file */
+    var xg=[],xt=0;
+    step(function(){window.saveBook=function(wb,name){xg.push(wb);};click(byId('xlsxBtn'));});
+    function xwait(){if(!xg.length&&xt++<200){steps.unshift(xwait);return 50;}}
+    step(xwait);
+    step(function(){
+      ok('lrc: the file was built',xg.length===1);if(!xg.length)return;
+      var M=XLSX.utils.sheet_to_json(xg[0].Sheets.Menu,{header:1,defval:null}),Lx=XLSX.utils.sheet_to_json(xg[0].Sheets.Lines,{header:1,defval:null});
+      function mrow(n){return M.filter(function(r){return r[0]===n;})[0]||[];}
+      ok('lrc: Excel Menu Includes, RC Raw',mrow('RC Raw')[13]==='1 estimated conversion',mrow('RC Raw')[13]);
+      ok('lrc: Excel Menu Includes, RC Recipes',mrow('RC Recipes')[13]==='3 estimates, 2 Recipe Costing estimates',mrow('RC Recipes')[13]);
+      var W={'RC Raw':[['Cooks Produce · via 1 cup = 0.25 lb as bought',null,null,1],['Birite · via 8 oz = 1 cup as bought · estimate','estimated conversion',null,0.5],['Cooks Produce',null,'conversion no longer matches — was lb, now bunch',null]],
+        'RC Recipes':[['your estimate was $0.40','Recipe Costing',null,2.5],['via 1 cup = 12 oz as made · estimate','Recipe Costing estimate',null,1.25],
+          ['Recipe Costing: not complete (1 of 3 lines not costed)','your estimate',null,0.75],[null,'Recipe Costing estimate',null,0.25],[null,'Recipe Costing',null,2.75],
+          ['Recipe Costing: needs a conversion — Fixture Stock is made by the qt','your estimate',null,0.3],['Recipe Costing: no Makes yet',null,'no estimate yet',null],
+          ['Recipe Costing: not complete (1 of 1 line not costed)',null,'no estimate yet',null],['Recipe Costing: not started','your estimate',null,0.5]]};
+      Object.keys(W).forEach(function(dn){
+        var rs=Lx.filter(function(r){return r[0]===dn;});
+        ok('lrc: Excel Lines '+dn+' has every line',rs.length===W[dn].length,rs.length);
+        W[dn].forEach(function(w,i){var r=rs[i]||[],got=[r[6],r[8],r[9],r[7]];
+          ok('lrc: Excel Lines '+dn+' #'+(i+1),JSON.stringify(got)===JSON.stringify(w),JSON.stringify(got));});
+      });
+      ok('lrc: still no request but GET',H.reqs.every(function(r){return r.m==='GET';}));
+    });
+  }
+  if(S==='lrcload'){
+    /* Slice 5: each of the four new reads failing in turn, then one answering
+       1,000 rows: the lines never cost on half the data. */
+    var FAILS=['recipe_lines','ingredient_conversions','recipe_yields','recipe_conversions'];
+    function bad(tag){
+      ok('lrcload: '+tag+': cost could not load',/Could not load the lines/.test(totalText())&&linesError&&!linesLoaded,totalText());
+      ok('lrcload: '+tag+': no line shown, no estimate, no dollar',lineRows().length===0&&!/\$/.test(byId('dLines').textContent));
+    }
+    step(function(){ok('lrcload: the first load lands',linesLoaded&&!linesError);click(rowNamed('RC Recipes'));});
+    FAILS.forEach(function(t){
+      step(function(){H.failRead={};H.failRead[t]=true;load();return 100;});
+      step(function(){bad(t+' fails');});
+    });
+    step(function(){H.failRead={};var y=[];for(var i=0;i<1000;i++)y.push({id:9000+i,location:'Tempest',recipe_id:9000+i,yield_qty:1,yield_unit:'each',yield_estimate:false,portion_qty:null,portion_unit:null});
+      H.keep=T.recipe_yields;T.recipe_yields=y;load();return 100;});
+    step(function(){bad('1,000 rows');});
+    step(function(){T.recipe_yields=H.keep;load();return 100;});
+    step(function(){ok('lrcload: whole again: the dish costs',linesLoaded&&/^At least \$8\.30 a plate/.test(totalText()),totalText());
+      ok('lrcload: no request but GET',H.reqs.every(function(r){return r.m==='GET';}));});
+  }
   if(S==='lxlsx'){
     /* Slice 4b: the file, cell by cell, against MENU-SLICE-4B-TICKET's fixtures
        table. Money and % are numbers with a format; empty is no cell at all. */
@@ -1703,7 +1906,7 @@ RUNNER = r"""
       lr('Guess #5','Guess Test',5,[S_('Guess Test'),N(5),N(1),S_('tsp'),S_('Mystery spice'),S_('guess'),{e:1},{e:1},{e:1},S_('no guess yet'),{e:1}]);
       ok('lxlsx: Lines Guess #6 note',(LR['Guess Test'][6][10]||{}).v==='spooned');
       lr('Recipe #2','Recipe Test',2,[S_('Recipe Test'),N(2),N(1),S_('oz'),S_('Gone Sauce'),S_('house recipe'),{e:1},{e:1},{e:1},S_('recipe deleted — relink'),{e:1}]);
-      lr('Recipe #4','Recipe Test',4,[S_('Recipe Test'),N(4),N(1),S_('oz'),S_('Old Pesto'),S_('house recipe'),S_('archived'),mon(0.2),S_('your estimate'),{e:1},{e:1}]);
+      lr('Recipe #4','Recipe Test',4,[S_('Recipe Test'),N(4),N(1),S_('oz'),S_('Old Pesto'),S_('house recipe'),S_('archived · Recipe Costing: not started'),mon(0.2),S_('your estimate'),{e:1},{e:1}]);
       lr("Nonna's #1","Nonna's Ragù",1,[S_("Nonna's Ragù"),N(1),N(1),S_('each'),S_('Ragù base'),S_('guess'),S_('guessed $4.21 for 1 each'),mon(4.21),S_('GUESS'),{e:1},{e:1}]);
       lr('=SUM(1) #1','=SUM(1)',1,[S_('=SUM(1)'),N(1),{e:1},{e:1},S_('=1+1'),S_('skipped'),{e:1},{e:1},{e:1},S_('not costed on purpose'),{e:1}]);
       /* every other line: its words are the dish screen's own */
@@ -1846,7 +2049,9 @@ def build_page():
     src = src.replace(marker, HARNESS.replace("__FIXTURES__", json.dumps(
         {"drafts": DRAFTS, "lines": LINES, "costs": COSTS, "orderItems": ORDER_ITEMS,
          "extraDrafts": EXTRA_DRAFTS, "recipes": RECIPES,
-         "xlsxDrafts": XLSX_DRAFTS, "xlsxLines": XLSX_LINES})) + marker, 1)
+         "xlsxDrafts": XLSX_DRAFTS, "xlsxLines": XLSX_LINES,
+         "rc": {"drafts": RC_DRAFTS, "lines": RC_LINES, "recipes": RC_RECIPES, "links": RC_LINKS,
+                "convs": RC_CONVS, "yields": RC_YIELDS, "rconvs": RC_RCONVS}})) + marker, 1)
     src = re.sub(r'<link rel="preconnect"[^>]*>\s*', '', src)
     src = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\s*', '', src)
     return src.replace("</body>", RUNNER + "</body>", 1)
@@ -1954,6 +2159,34 @@ BREAKS += [
      "function xlsxBuild(){api('GET','menu_drafts','location=eq.'+LOCATION+'&select=id',null,function(){});var b=menuBook();", "lxlsx"),
     ("the button not in LOCK_IDS",
      "'printDishBtn','xlsxBtn'];", "'printDishBtn'];", "lxfail"),
+    # Slice 5: costs from Recipe Costing
+    ("depth 0 passed (a dish costs one level too shallow)",
+     "yields:yields,depth:1});", "yields:yields,depth:0});", "lrc"),
+    ("the ingredient conversion not passed",
+     "priceOf(c),convValues(cv));", "priceOf(c),null);", "lrc"),
+    ("an estimated conversion not named",
+     "if(s.res&&s.res.soft&&s.res.soft.indexOf('estimated conversion')>-1)return {w:'estimated conversion',hl:true};", "", "lrc"),
+    ("the page multiplying perYield by the amount itself",
+     "lc=RecipeMath.lineCost(line.qty==null?null:Number(line.qty),line.unit,rr.asPrice,convValues(rcv));",
+     "lc={cost:rr.perYield*Number(line.qty),reason:null,soft:[]};", "lrc"),
+    ("the typed estimate used while Recipe Costing can cost the line",
+     "if(rr.complete&&rr.asPrice){", "if(rr.complete&&rr.asPrice&&line.estimate_cost==null){", "lrc"),
+    ("an incomplete recipe's asPrice used",
+     "if(rr.complete&&rr.asPrice){", "if(rr.asPrice){", "lrc"),
+    ("the Recipe Costing words missing on a fallback line",
+     "else if(s.rcWhy)p.push('Recipe Costing: '+s.rcWhy);", "", "lrc"),
+    ("not started shown for a recipe with linked lines",
+     "if(!ing.some(function(x){return !!x.link;}))return 'not started';", "if(!r.costed)return 'not started';", "lrc"),
+    ("a Recipe Costing estimate counted as a typed estimate",
+     "soft:soft?['Recipe Costing estimate']:[]", "soft:soft?['your estimate']:[]", "lrc"),
+    ("a failed new read leaving the page costed",
+     "function(r){done('v',r);}", "function(r){done('v',Array.isArray(r)?r:[]);}", "lrcload"),
+    ("the 1,000-row guard missing",
+     "if(!Array.isArray(r)||r.length>=ROW_CAP)bad=true;", "if(!Array.isArray(r))bad=true;", "lrcload"),
+    ("a Recipe Costing line's Excel Marked reading your estimate",
+     "costed?(k==='guess'?'GUESS':mk?mk.w:null):null,", "costed?(k==='guess'?'GUESS':k==='recipe'?'your estimate':mk?mk.w:null):null,", "lrc"),
+    ("a write to a Recipe Costing table",
+     "rcLinks=got.k;", "api('PATCH','recipe_lines','id=eq.1&location=eq.Tempest',{skip:false},function(){});rcLinks=got.k;", "lrc"),
     ("a file built while the lines are still loading",
      "  if(!loaded||!linesLoaded){\n    if(loadError", "  if(false){\n    if(loadError", "lxwait"),
 ]
@@ -2006,7 +2239,8 @@ def static_checks():
     if re.search(r"(^|[^-]):root\s*\{", src):
         fails.append("static: the page declares its own :root")
     for m, t in re.findall(r"api\('([A-Z]+)','([A-Za-z_]+)'", src):
-        if t not in ("menu_drafts", "menu_draft_lines", "ingredient_costs", "order_items", "Recipes"):
+        if t not in ("menu_drafts", "menu_draft_lines", "ingredient_costs", "order_items", "Recipes",
+                     "recipe_lines", "ingredient_conversions", "recipe_yields", "recipe_conversions"):
             fails.append("static: the page talks to " + t)
         if m != "GET" and t not in ("menu_drafts", "menu_draft_lines"):
             fails.append("static: the page writes to " + t)
@@ -2021,6 +2255,10 @@ def static_checks():
     pm = css[css.find("@media print"):]
     if not re.search(r"\.link-btn[^{]*\{[^}]*display:\s*none", pm):
         fails.append("static: kitchen.css's print block no longer hides .link-btn (Download for Excel would print)")
+    for t in ("recipe_lines", "ingredient_conversions", "recipe_yields", "recipe_conversions"):
+        ms = re.findall(r"api\('([A-Z]+)','" + t + "'", src)
+        if ms != ["GET"]:
+            fails.append("static: Recipe Costing's " + t + " must be read once, GET only: " + str(ms))
     if re.search(r'<script[^>]*src="vendor/xlsx', src):
         fails.append("static: the page loads the xlsx library on open")
     if src.count("'vendor/xlsx.full.min.js'") != 1 or not re.search(r"var XLSX_SRC='vendor/xlsx\.full\.min\.js'", src):

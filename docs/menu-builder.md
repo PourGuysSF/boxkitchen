@@ -1,14 +1,16 @@
 # Menu Builder — what a draft dish might cost (B7)
 
-Status, 2026-12-28: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's phone test done with
+Status, 2026-12-30: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's phone test done with
 his first real dish, *Squash grill cheese*). **Slice 0b shipped** (PR #173). **Slice 2 shipped** (#192,
 lines from the price list) and was **phone-checked 2026-11-23: no box zoomed**. **Slice 3 shipped**
 (#206, `344fbad`, 2026-12-09, guesses and house recipes) and was **phone-checked 2026-12-13: no box
 zoomed**. **Slice 4 shipped** (#210, `18b2110`, 2026-12-29, the numbers) and was **checked 2026-12-29**
-(iPhone screen, Mac print preview). **Slice 4b built** 2026-12-30 on branch `menu-builder-slice4b`
-(Download for Excel — see "Slice 4b — as built"). The page loads `recipe-math.js?v=6`, main's number
-(Recipe Costing Slice 6, #209); it always follows main's. **Next: Slice 4b merged and checked on the
-Mac, then Slice 5.**
+(iPhone screen, Mac print preview). **Slice 4b shipped** (#212, `7c9f38c`, 2026-12-30, Download for
+Excel) and was **checked 2026-12-30** (opened in Numbers and Google Sheets, numbers matched). **Slice 5
+built** 2026-12-30 on branch `menu-builder-slice5` (costs from Recipe Costing — see "Slice 5 — as
+built"). The page loads `recipe-math.js?v=6`, main's number (Recipe Costing Slice 6, #209); it always
+follows main's. **Next: Slice 5 merged and checked, then Slice 6 (and 5b when Recipe Costing can open
+at one ingredient).**
 Recipe Costing's Slice 3 (`lineCost()`) merged as #187. Every row of "Decisions" is Stephen's; the
 design choices made without asking are under "Decided in planning, not asked" so they can be
 overruled. Worktree `~/Developer/boxkitchen-menu`; each slice gets its own branch from `origin/main`.
@@ -80,16 +82,19 @@ recipe line.
   so a 2 oz estimate is never silently kept for 4 oz.
 - **No typed estimate on a raw-ingredient line.** One that needs a conversion (*1 cup diced
   onion*, onions bought by the lb) is typed in the price's kind of measure (*5 oz onion*), or gets
-  a conversion added **on Recipe Costing** (a link there, not a second door) once that exists.
+  a conversion added **on Recipe Costing** (a button there, Slice 5b, once Recipe Costing can open
+  at one ingredient (Stephen, 2026-12-30)).
   Allowing estimates here would be a second, unofficial way of costing a real ingredient.
 - **An incomplete dish says only what is certain** *(Stephen, 2026-12-29)*. Lines not yet costed
   can only add cost, so a dish with one uncosted line shows *at least $3.85 a plate · at least
   27.5% · not judged yet*, and says which line and why. It reads *over* only when the floor is
   already over; never *in range*, never *under*. Its suggested price is one floor, *suggested at
   least $14.00*.
-- **Soft numbers are named.** A total built on a guess, a typed estimate, or (later) an estimated
-  conversion or yield from Recipe Costing says so — *includes 1 guess, 1 estimate* — and names
-  the lines.
+- **Soft numbers are named.** A total built on a guess, a typed estimate, an **estimated
+  conversion** (a raw line through an estimated Recipe Costing conversion) or a **Recipe Costing
+  estimate** (a house-recipe line Recipe Costing costs on an estimated yield, conversion or recipe
+  inside) says so — *includes 1 guess, 1 estimate, 1 estimated conversion, 1 Recipe Costing
+  estimate* — and names the lines. A line Recipe Costing costs is never counted as a typed estimate.
 - **"Not costed on purpose"** — salt to taste, water, a garnish of herbs already on the line — can
   be marked like on Recipe Costing. It does not make a dish incomplete; the total says how many
   were skipped.
@@ -248,11 +253,10 @@ picker with the guess's name in the filter. A person taps the real item; the gue
 | the line is | its cost |
 |---|---|
 | a price-list item, same kind of measure as its pack | `lineCost(amount, unit, price row's pack values)` |
-| a price-list item, different kind | *needs a conversion* — or, once Recipe Costing exists, `lineCost(…)` with its conversion, read only |
+| a price-list item, different kind | `lineCost(…)` with its conversion from Recipe Costing, read only (*via 1 cup = 0.25 lb as bought*); none → *needs a conversion* (the add-a-conversion button is Slice 5b) |
 | a guess | `lineCost(amount, unit, the guess's pack values)`, marked as a guess |
-| a house recipe, before Recipe Costing | the typed estimate, marked *your estimate* |
-| a house recipe, after Recipe Costing, recipe complete with a yield | the recipe's cost, through `recipeCost()` and `lineCost()` — via the recipe's own conversion (`recipe_conversions`, M1) when the line measures it another way than its yield (*2 oz* of a sauce made by the quart) — see Slice 5; the typed estimate shown beside it for comparison |
-| a house recipe, after Recipe Costing, recipe not complete | the typed estimate, plus *Recipe Costing: $X so far, N lines not costed* |
+| a house recipe Recipe Costing can cost (complete, with a Makes, and the line's measure meets it or its recipe conversion) | **the real cost wins**: `recipeCost(depth 1)` then `lineCost(amount, unit, asPrice, its recipe_conversions row)`, marked *Recipe Costing* (or *Recipe Costing estimate* when soft); a typed estimate is kept, unused, shown as *your estimate was $X* |
+| a house recipe Recipe Costing can't cost yet | the typed estimate, marked *your estimate* (none → *no estimate yet*), plus why: *Recipe Costing: not started* / *not complete (1 of 3 lines not costed)* / *no Makes yet* / *needs a conversion — X is made by the qt* / *conversion no longer matches — …*. No *so far* dollars, by ruling |
 | not costed on purpose | nothing; counted as skipped |
 
 **Not costed — never $0 — and says why**, using Recipe Costing's reasons where they apply (*no
@@ -374,7 +378,7 @@ section). If any of these changes in the approved version, this plan changes wit
 | D8 | **`ingredient_conversions`, `recipe_conversions` and `recipe_yields`** — names and columns, read here in Slice 5 | Tables | Slice 5's reads follow |
 | D9 | **`Recipes.id`'s type and the RLS pattern**, from its Slice 0 read-only query | Slice 0 | This plan's SQL uses the same type and policies |
 | D10 | **One door**: only Recipe Costing writes its tables; a missing conversion here is a *link* to Recipe Costing | Menu Builder section | If a second writer is ever allowed, this page still doesn't take it without a new decision |
-| D11 | **The Recipe Costing page's address** (`tempest_recipe_costing.html`) and how to open it at one ingredient | Target file; Slice 7 | The *add a conversion* link follows |
+| D11 | **The Recipe Costing page's address** (`tempest_recipe_costing.html`) and how to open it at one ingredient | Target file; Slice 7 | *Settled 2026-12-30 (Stephen): words now; the button waits for Recipe Costing to open its conversion window from an address, a change to the costing plan (Slice 5b here).* |
 | D12 | **Manager mode carries across** via `sessionStorage['boxkitchen_mgr']` | Decided in planning | This page reads the same key, so the PIN is asked once |
 | D13 | **The costing plan's slice order**: the shared file starts in its **Slice 2** (units, amount reader); `lineCost()` is added in **3**; conversions in **4**; yields, totals and recipe conversions in **5**; recipes inside recipes in **6** | Slices | This plan's Slice 2 waits for its Slice 3 to be merged to `main`; this plan's Slice 5 waits for its Slices 4–6 to be live |
 | D14 | **Archived recipes**: left out of lists; one already used still costs, labelled *archived* | Decided in planning | This page's house-recipe list behaves the same |
@@ -397,7 +401,7 @@ section). If any of these changes in the approved version, this plan changes wit
 
 ## Slices
 
-Nine (0a, 0b, 1, 2, 3, 4, 4b, 5, 6), small, each reviewable in one sitting (Slice 4b added 2026-12-29). The page stays **unlinked** — reachable only by its
+Ten (0a, 0b, 1, 2, 3, 4, 4b, 5, 5b, 6), small, each reviewable in one sitting (Slice 4b added 2026-12-29). The page stays **unlinked** — reachable only by its
 address — until the last one. Every write path is proved against a stubbed `api()` before any phone
 test.
 
@@ -705,7 +709,8 @@ request.
   with openpyxl: the fixture workbook, and a read-only render against live with writes blocked (no
   write attempted). *Squash grill cheese* reads *$11.00 · complete · $0.69 · $0.69 · 6.3% · under ·
   $2.50 · 1 guess, 1 estimate*; every cell `s` or `n`, none a formula.
-- **Not yet proved:** the file opening in Numbers and Google Sheets on Stephen's Mac (after merge).
+- **Proved after the merge (#212, `7c9f38c`), 2026-12-30:** the file opened in Numbers and Google
+  Sheets on Stephen's Mac, and its numbers matched the page.
 
 ### Slice 5 — Hook up to Recipe Costing · waits on the costing plan's Slices 4–6 being live
 
@@ -720,6 +725,51 @@ request.
 **Done when:** a dish using a complete house recipe costs to the cent the same as Recipe Costing
 says for that amount; an incomplete one falls back to the estimate and says so; nothing is written
 to Recipe Costing's tables.
+
+### Slice 5 — as built (2026-12-30, branch `menu-builder-slice5`)
+
+- **The reads.** `loadLines()`'s all-or-nothing group is 8 GETs: the four before (`Recipes` now with
+  `ingredients`) plus `recipe_lines`, `ingredient_conversions`, `recipe_yields`,
+  `recipe_conversions`, each `location=eq.Tempest`, with Recipe Costing's own columns. Any failure,
+  **or any read answering 1,000 rows or more** (PostgREST's silent cap), is *Could not load the
+  lines*: never a line costed on half the data. Never anything but GET to those four tables.
+- **The math's inputs** are built as Recipe Costing builds them (`priceIn()`, every recipe by id,
+  the rows as read) and a dish passes **`depth: 1`**. `recipeCost()` results are cached by recipe id
+  and the cache is emptied whenever the reads land. The page never matches text, never multiplies
+  `perYield` itself, never rounds before summing. `recipe-math.js` unchanged (`?v=6`).
+- **Raw lines** pass the saved conversion for (price row, measure) to `lineCost()` as values; one
+  costed *through* it shows *via 1 cup = 0.25 lb as bought* (· *estimate*); an estimated one is
+  marked **estimated conversion** (highlighter). New reason *conversion no longer matches — was lb,
+  now bunch*. *needs a conversion* is unchanged. Guesses never use a conversion.
+- **House-recipe lines**: guards first (deleted, renamed), then Recipe Costing's cost when it can
+  give one (marked *Recipe Costing*, or *Recipe Costing estimate* on the highlighter when soft;
+  *via 1 cup = 12 oz as made* when through the recipe conversion; *your estimate was $X* when one
+  is stored). Otherwise the typed estimate or *no estimate yet*, plus *Recipe Costing: …* saying why.
+  Slice 3's estimate rules are unchanged.
+- **Words, one place each** (`detailParts`, `markOf`, `softCounts` / `softNames`): the row, paper,
+  the list's line 3, and the Excel *Includes*, *Details*, *Marked*, *Not costed because*.
+  `dishTotal()` adds `softRc` (estimated conversions, Recipe Costing estimates) beside `soft`.
+- **Proved** (`check_menu_builder.py`: 907 assertions, 44 scenarios, 51 breaks): new scenario `lrc`
+  checks every line of *RC Raw* and *RC Recipes* (kind, cost to the cent and exactly equal to the
+  shared math's own result, marks, words), both totals, the list rows, paper and every Excel cell;
+  the three proofs (depth: Deep 1 costs at depth 0, not from a dish; line 2 equals Recipe Costing's
+  own portion figure exactly; an incomplete recipe's partial `asPrice` is never used). `lrcload`:
+  each new read failing in turn, and a 1,000-row answer → not costed. Static: the four tables
+  read once each, GET only. 13 new deliberate breaks, all caught. Old assertions changed (ruling
+  9): the run-wide and static table lists gain the four tables; *lxlsx* Recipe #4 Details
+  `archived` → `archived · Recipe Costing: not started`. `check_recipe_math.py` and
+  `check_styling.py` clean, `FS_REGISTER` unchanged. Live read-only render, writes blocked (none
+  attempted): *Squash grill cheese* still *$0.69 plate · $11.00 · 6.3% · under*, its Squash Aioli
+  line *your estimate · Recipe Costing: not started*; an in-memory *1 cup White sugar* $0.56 *via 1
+  cup = 0.44 lb as bought*; an in-memory *2 oz Bacon Shallot Gastrique* *no estimate yet · Recipe
+  Costing: not complete (3 of 8 lines not costed)*.
+- **Not yet proved:** Stephen's iPhone check after the merge (Step 7 of the ticket). The real-cost
+  path on live waits for a recipe to be complete there.
+
+### Slice 5b — Add a conversion, from the line *(Stephen, 2026-12-30)*
+
+A button on a line that needs a conversion, opening Recipe Costing's conversion window for that
+ingredient and measure; waits on Recipe Costing opening at one ingredient from a link; ticketed then.
 
 ### Slice 6 — Ship it *(shared files, last)*
 
