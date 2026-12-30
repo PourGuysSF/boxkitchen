@@ -204,7 +204,9 @@ SCENARIOS = ("ok", "fail", "gate", "links", "guards",
              # Slice 5b: a recipe's own conversions
              "rconv", "rconvask", "rconvlost", "rconvstale",
              # Slice 6: recipes inside recipes
-             "sub", "sublost", "subrconv")
+             "sub", "sublost", "subrconv",
+             # Slice 7: the Ingredients | Recipes tabs, and the re-read on coming back
+             "tabs", "backread")
 YIELD_SCEN = '{yield:1,ylost:1,yreject:1,rconv:1,rconvask:1,rconvlost:1,rconvstale:1}'
 RCONV_SCEN = '{rconv:1,rconvask:1,rconvlost:1,rconvstale:1}'
 CONV_SCEN = '{conv:1,convask:1,convlost:1,convstale:1,convoz:1}'
@@ -241,6 +243,12 @@ BREAKS = [
      "  document.getElementById('pickList').innerHTML=h;\n}",
      "  document.getElementById('pickList').innerHTML=h;var one=document.querySelectorAll('#pickList .pick-row:not(.pick-off)');if(one.length===1&&/House/.test(one[0].textContent))one[0].click();\n}", ("sub",)),
     ("a read-back back on 60 s", "  },API_TIMEOUT);   // Slice 6 ruling 11: 15 s, not the 60 s read default", "  });", ("sublost",)),
+    # Slice 7
+    ("no re-read on a persisted pageshow", "if(e.persisted&&document", "if(false&&document", ("backread",)),
+    ("a re-read on every pageshow", "if(e.persisted&&document", "if(document", ("backread",)),
+    ("a re-read while locked", "&&document.getElementById('gate').classList.contains('hide'))init();", ")init();", ("backread",)),
+    ("the open recipe dropped to the list on a re-read", "    if(openId!=null)openRecipe(openId,true);   // Slice 7",
+     "    closeRecipe();   // Slice 7", ("backread",)),
     ("a rounded line summed (assets/recipe-math.js)", "out.total += ln.cost;",
      "out.total += Math.round(ln.cost * 100) / 100;", ("yield",), "assets/recipe-math.js"),
 ]
@@ -261,11 +269,11 @@ HARNESS = r"""
    nextGet: fates for recipe_lines GETs made after the first load ('fail'). */
 (function(){
   var SCEN=(location.hash||'#ok').slice(1);
-  var READ_ONLY={ok:1,fail:1,gate:1,links:1,guards:1,live:1};
+  var READ_ONLY={ok:1,fail:1,gate:1,links:1,guards:1,live:1,tabs:1,backread:1};
   var ROWS=__ROWS__, COSTS=__COSTS__, ORDERS=__ORDERS__, CONVS=__CONVS__;
   var GUARDS=__LINKS_GUARDS__;
   var CS=CONV_SCEN[SCEN];
-  var LINKS=(SCEN==="links")?__LINKS__:CS?__LINKS_CONV__:(GUARDS_SCEN[SCEN]?GUARDS:[]);
+  var LINKS=(SCEN==="links"||SCEN==="backread")?__LINKS__:CS?__LINKS_CONV__:(GUARDS_SCEN[SCEN]?GUARDS:[]);
   if(GUARDS_SCEN[SCEN])ROWS=ROWS.concat([__PORK__]);
   if(CS){ROWS=ROWS.concat([__PASTA__]);if(CONV_OLD_SCEN[SCEN])CONVS=[__CONV_OLD__];}
   /* Slice 5a: Pasta Salad complete through a measured conversion (no estimate),
@@ -289,10 +297,14 @@ HARNESS = r"""
     if(SCEN==='convstale'){c.pack_qty=1;c.pack_unit='case';}else{c.pack_qty=320;c.pack_unit='oz';}return c;});
   var convs=JSON.parse(JSON.stringify(CONVS)), nextConvId=950;
   var server=JSON.parse(JSON.stringify(LINKS)), nextId=500, loads=0;
+  var LIVEDATA=__LIVEDATA__;
+  if(SCEN==='live'&&LIVEDATA){COSTS=LIVEDATA.costs;ORDERS=LIVEDATA.orders;CONVS=LIVEDATA.convs;LINKS=LIVEDATA.links;}
   var H=window.__h={scen:SCEN,reqs:[],writes:[],bad:[],fails:[],log:[],nextWrite:[],nextGet:[],nextConvGet:[],held:[],refused:[],server:server,convs:convs,checks:[],yields:[],rconvs:RCROWS};
   var SS=SUB_SCEN[SCEN];
   if(SS){ROWS=__SUB_ROWS__;server.length=0;__SUB_LINKS__.forEach(function(x){server.push(x);});
     H.yields=__SUB_YIELDS__;H.rconvs=SCEN==='subrconv'?[]:__SUB_RCONVS__;}
+  if(SCEN==='live'&&LIVEDATA){H.yields=LIVEDATA.yields;H.rconvs=LIVEDATA.rconvs;server.length=0;LIVEDATA.links.forEach(function(x){server.push(x);});convs.length=0;LIVEDATA.convs.forEach(function(x){convs.push(x);});}
+  H.data=function(){return {COSTS:COSTS,ROWS:ROWS};};
   if(RS)H.yields=SCEN==='rconvstale'?[YR(106,1,'qt',1,'each')]:[YR(106,1,'qt',2,'oz'),YR(104,2,'qt',2,'oz')];
   try{ if(SCEN==='gate')sessionStorage.removeItem('boxkitchen_mgr'); else sessionStorage.setItem('boxkitchen_mgr','1'); }catch(e){}
   function param(u,k){var m=new RegExp('[?&]'+k+'=eq\\.([^&]*)').exec(u);return m?decodeURIComponent(m[1]):null;}
@@ -1458,6 +1470,40 @@ setTimeout(function(){
       });
     }
 
+    /* ---- Slice 7: the tabs, the PIN once, the re-read ---- */
+    var PRINT_HIDE_B=__PRINT_HIDE__;
+    function printHiddenB(el){for(var e=el;e&&e.matches;e=e.parentElement)if(PRINT_HIDE_B.some(function(q){try{return e.matches(q);}catch(x){return false;}}))return true;return false;}
+    function pageshow(p){var e=new Event('pageshow');Object.defineProperty(e,'persisted',{value:p});window.dispatchEvent(e);}
+    if(H.scen==='backread'){
+      var n0,mac=function(){return lineStates().filter(function(t){return /Velveeta/.test(t);})[0]||'';};
+      step(function(){
+        openRecipe(104);
+        ok(/\$9\.24/.test(mac()),'backread: (Velveeta at $9.24 first); got '+JSON.stringify(mac()));
+        H.data().COSTS.forEach(function(c){if(c.id===2)c.pack_price=36.94;});
+        n0=H.reqs.length;pageshow(false);
+        ok(H.reqs.length===n0,'backread: pageshow not persisted (a normal load) reads nothing');
+        document.getElementById('gate').classList.remove('hide');pageshow(true);
+        ok(H.reqs.length===n0,'backread: persisted while locked reads nothing');
+        document.getElementById('gate').classList.add('hide');
+        pageshow(true);
+      });
+      step(function(){
+        var nw=H.reqs.slice(n0);
+        var tabs=nw.map(function(q){return (/\/rest\/v1\/(\w+)\?/.exec(q.u)||[])[1];}).sort();
+        ok(nw.length===7&&nw.every(function(q){return q.m==='GET';}),'backread: persisted and unlocked, every GET sent again once; got '+JSON.stringify(tabs));
+        ok(JSON.stringify(tabs)==='["Recipes","ingredient_conversions","ingredient_costs","order_items","recipe_conversions","recipe_lines","recipe_yields"]','backread: one of each table; got '+JSON.stringify(tabs));
+        ok(openId===104&&shown(document.getElementById('recipeBody')),'backread: the open recipe stays open');
+        ok(/\$18\.47/.test(mac()),'backread: the price changed meanwhile shows; got '+JSON.stringify(mac()));
+        H.data().ROWS.forEach(function(r){if(r.id===104)r.status='archived';});
+        n0=H.reqs.length;pageshow(true);
+      });
+      step(function(){
+        ok(openId===null&&shown(document.getElementById('listBody'))&&!shown(document.getElementById('recipeBody')),'backread: a recipe archived meanwhile goes back to the list');
+        ok(!listRow('Mac & Cheese'),'backread: and it is not listed');
+        ok(H.writes.length===0&&H.reqs.every(function(q){return q.m==='GET';}),'backread: no write, ever');
+      });
+    }
+
     if(steps.length){
       H.async=true;
       (function run(i){
@@ -1467,6 +1513,29 @@ setTimeout(function(){
       })(0);
     }
 
+    /* ---- Slice 7: the tabs, the PIN once, the re-read ---- */
+    var PRINT_HIDE=__PRINT_HIDE__;
+    function printHidden(el){for(var e=el;e&&e.matches;e=e.parentElement)if(PRINT_HIDE.some(function(q){try{return e.matches(q);}catch(x){return false;}}))return true;return false;}
+    function pageshow(p){var e=new Event('pageshow');Object.defineProperty(e,'persisted',{value:p});window.dispatchEvent(e);}
+    if(H.scen==='tabs'){
+      var nav=document.querySelector('nav.cost-tabs'),it=nav?nav.children:[];
+      ok(!!nav&&nav.classList.contains('mode-toggle')&&nav.getAttribute('aria-label')==='Recipe Costing','tabs: a nav.mode-toggle.cost-tabs labelled Recipe Costing');
+      ok(it.length===2&&txt(it[0])==='Ingredients'&&txt(it[1])==='Recipes','tabs: Ingredients then Recipes');
+      ok(it.length===2&&it[1].tagName==='SPAN'&&it[1].classList.contains('active')&&it[1].getAttribute('aria-current')==='page','tabs: Recipes is current, filled, not a link');
+      ok(it.length===2&&it[0].tagName==='A'&&it[0].getAttribute('href')==='tempest_costing.html','tabs: Ingredients links to the price list');
+      ok(it.length===2&&it[0].getBoundingClientRect().height>=44&&it[1].getBoundingClientRect().height>=44,'tabs: both at least 44px');
+      ok(!!nav&&shown(nav),'tabs: shows on the list');
+      ok(!!nav&&printHidden(nav),'tabs: hidden in print');
+      openRecipe(104);
+      ok(!!nav&&shown(nav)&&nav.getBoundingClientRect().height>0,'tabs: shows on an open recipe');
+      closeRecipe();
+      // the PIN once, both directions
+      ok(document.getElementById('gate').classList.contains('hide')&&document.querySelectorAll('#listBody .ing-row').length>0,'PIN once: with the flag the price list writes, this page opens without the gate and reads');
+      sessionStorage.removeItem('boxkitchen_mgr');boot();
+      ok(!document.getElementById('gate').classList.contains('hide'),'PIN once: a locked page still shows its gate');
+      document.getElementById('gateInput').value=MANAGER_PIN;submitGate();
+      ok(sessionStorage.getItem('boxkitchen_mgr')==='1'&&document.getElementById('gate').classList.contains('hide'),'PIN once: this gate writes the flag the price list reads');
+    }
     if(H.scen==='live'){
       var lr=document.querySelectorAll('#listBody .ing-row');
       ok(lr.length===LIVE.recipes,'live: '+LIVE.recipes+' recipes listed, got '+lr.length);
@@ -1475,8 +1544,9 @@ setTimeout(function(){
       var lines=all.filter(function(x){return !x[1];}), heads=all.filter(function(x){return x[1];});
       ok(lines.length===LIVE.lines,'live: '+LIVE.lines+' lines rendered, got '+lines.length);
       ok(heads.length===LIVE.headers,'live: '+LIVE.headers+' part headers rendered, got '+heads.length);
-      ok(lines.every(function(x){return x[4];}),'live: every line says "not linked"');
-      ok(lines.every(function(x){return /^reads: /.test(x[3]);}),'live: every line shows what it reads');
+      var nl=lines.filter(function(x){return x[4];}).length;
+      ok(nl===LIVE.lines-LIVE.linked,'live: every line not linked but the '+LIVE.linked+' live links ('+(LIVE.lines-LIVE.linked)+'), got '+nl);
+      ok(lines.filter(function(x){return x[4];}).every(function(x){return /^reads: /.test(x[3]);}),'live: every not-linked line shows what it reads');
       var flat=all.map(function(x){return [x[0],x[1],x[2]];});
       ok(JSON.stringify(flat)===JSON.stringify(LIVE.expect),'live: every line and header, in order, under its recipe');
       // Slice 6: the picker offers every other active recipe as a house recipe
@@ -1486,7 +1556,13 @@ setTimeout(function(){
       if(ml){openRecipe(ml.id);openLink(linesOf(ml).findIndex(function(l){return !l.header;}));changePick();document.getElementById('pickFilter').value='';renderPick();
         offered=[].filter.call(document.querySelectorAll('#pickList .pick-row'),function(r){return /^House recipe/.test(txt(r.querySelector('.pick-v')));}).length;
         ok(offered===LIVE.recipes-1,'live: Meyer Lemon Aioli\'s picker offers '+(LIVE.recipes-1)+' house recipes, got '+offered);closeLink();closeRecipe();}
-      H.live={recipes:lr.length,lines:lines.length,headers:heads.length,offered:offered};
+      // Slice 7: the bar, and the real recipe-inside link
+      var nav=document.querySelector('nav.cost-tabs');
+      ok(!!nav&&shown(nav)&&nav.children[1].getAttribute('aria-current')==='page'&&nav.children[0].getAttribute('href')==='tempest_costing.html','live: the Ingredients | Recipes bar, Recipes current');
+      var mla=null;
+      if(ml){openRecipe(ml.id);mla=[].map.call(document.querySelectorAll('#recipeBody .rc-line.tap .rc-read'),txt).filter(function(t){return /Roasted Garlic Aioli/.test(t);})[0]||null;closeRecipe();}
+      ok(!!mla&&/uses Roasted Garlic Aioli, which is not complete/.test(mla),'live: Meyer Lemon Aioli reads uses Roasted Garlic Aioli, which is not complete; got '+JSON.stringify(mla));
+      H.live={recipes:lr.length,lines:lines.length,headers:heads.length,offered:offered,mla:mla};
     }
   }catch(e){H.fails.push('threw: '+e);}
   H.finish=function(){
@@ -1508,7 +1584,17 @@ setTimeout(function(){
 """
 
 
-def build_page(rows, live=None, costs=COSTS, orders=ORDERS, convs=(), brk=None):
+def print_hide():
+    """Selectors kitchen.css's @media print block hides (display:none)."""
+    css = open(os.path.join(ROOT, "assets", "kitchen.css"), encoding="utf-8").read()
+    block = css[css.index("@media print"):]
+    out = []
+    for sel in re.findall(r"([^{}]+)\{display:none\s*!important\}", block):
+        out += [x.strip() for x in re.sub(r"/\*.*?\*/", "", sel, flags=re.S).split(",") if x.strip()]
+    return out
+
+
+def build_page(rows, live=None, costs=COSTS, orders=ORDERS, convs=(), brk=None, livedata=None):
     src = open(os.path.join(ROOT, PAGE), encoding="utf-8").read()
     if brk:
         if brk[0] not in src:
@@ -1526,13 +1612,13 @@ def build_page(rows, live=None, costs=COSTS, orders=ORDERS, convs=(), brk=None):
                       .replace("__PASTA__", json.dumps(PASTA)).replace("__LINKS_CONV__", json.dumps(LINKS_CONV))
                       .replace("__CONV_OLD__", json.dumps(CONV_OLD)).replace("__SUB_ROWS__", json.dumps(SUB_ROWS))
                       .replace("__SUB_LINKS__", json.dumps(SUB_LINKS)).replace("__SUB_YIELDS__", json.dumps(SUB_YIELDS))
-                      .replace("__SUB_RCONVS__", json.dumps(SUB_RCONVS)))
+                      .replace("__SUB_RCONVS__", json.dumps(SUB_RCONVS)).replace("__LIVEDATA__", json.dumps(livedata)))
     src = src.replace(marker, harness + marker, 1)
     src = re.sub(r'<link rel="preconnect"[^>]*>\s*', '', src)
     src = re.sub(r'<link rel="stylesheet" href="https://fonts[^>]*>\s*', '', src)
     runner = (RUNNER.replace("__MAC__", json.dumps(MAC))
                     .replace("__CHILORIO__", json.dumps(CHILORIO))
-                    .replace("__LIVE__", json.dumps(live)))
+                    .replace("__LIVE__", json.dumps(live)).replace("__PRINT_HIDE__", json.dumps(print_hide())))
     return src.replace("</body>", runner + "</body>", 1)
 
 
@@ -1596,6 +1682,17 @@ def run_all(chrome, page, scenarios, asset_brk=None):
     return fails, total, live
 
 
+def fetch_live_table(table, q):
+    """One read-only GET of a live table, with the page's own key."""
+    src = open(os.path.join(ROOT, PAGE), encoding="utf-8").read()
+    sb = re.search(r"var SB='([^']+)'", src).group(1)
+    sk = re.search(r"SK='([^']+)'", src).group(1)
+    req = urllib.request.Request(sb + "/rest/v1/" + table + "?" + q + "&location=eq.Tempest", method="GET",
+                                 headers={"apikey": sk, "Authorization": "Bearer " + sk})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
 def fetch_live():
     """One read-only GET of the live Recipes rows, with the page's own key and query."""
     src = open(os.path.join(ROOT, PAGE), encoding="utf-8").read()
@@ -1634,14 +1731,24 @@ def main():
         live = {"recipes": want_r, "lines": want_l, "headers": want_h,
                 "ids": [r["id"] for r in rows if r.get("status") != "archived"],
                 "expect": expected_flat(rows)}
-        fails, total, got = run_all(chrome, build_page(rows, live), ["live"])
+        # Slice 7: the costing tables too, read-only, so real links render
+        ld = {"costs": fetch_live_table("ingredient_costs", "select=id,name,order_item_id,pack_qty,pack_unit,pack_price,active&limit=1000"),
+              "orders": fetch_live_table("order_items", "select=id,name,vendor&active=eq.true&limit=1000"),
+              "links": fetch_live_table("recipe_lines", "select=id,recipe_id,line_text,occurrence,component,qty,unit,ingredient_cost_id,sub_recipe_id,skip,linked_name,active&active=eq.true&limit=1000"),
+              "convs": fetch_live_table("ingredient_conversions", "select=*"),
+              "yields": fetch_live_table("recipe_yields", "select=*"),
+              "rconvs": fetch_live_table("recipe_conversions", "select=*")}
+        active_ids = {r["id"] for r in rows if r.get("status") != "archived"}
+        flat = {(e[0], e[2]) for e in live["expect"] if not e[1]}
+        live["linked"] = len([k for k in ld["links"] if (k["recipe_id"], k["line_text"]) in flat])
+        fails, total, got = run_all(chrome, build_page(rows, live, livedata=ld), ["live"])
         if fails:
             print("recipe costing guard (live): %d failure(s) of %d assertions\n" % (len(fails), total))
             for x in fails:
                 print("  " + x)
             return 1
-        print("recipe costing guard (live): clean - %d recipes, %d lines, %d part headers rendered, %s house recipes offered, no writes (%d assertions)"
-              % (got["recipes"], got["lines"], got["headers"], got.get("offered"), total))
+        print("recipe costing guard (live): clean - %d recipes, %d lines, %d part headers rendered, %d linked, %s house recipes offered, Meyer Lemon Aioli: %s, no writes (%d assertions)"
+              % (got["recipes"], got["lines"], got["headers"], live["linked"], got.get("offered"), got.get("mla"), total))
         return 0
 
     fails, total, _ = run_all(chrome, build_page(RECIPES), SCENARIOS)
