@@ -48,7 +48,7 @@ CHROME_CANDIDATES = [
 ]
 PAGE = "tempest_schedule.html"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCENARIOS = ("ok", "monthend", "yearend", "fail", "empty", "mgr", "copy", "dst", "print", "people", "peoplefail", "add", "edit")
+SCENARIOS = ("ok", "monthend", "yearend", "fail", "empty", "mgr", "copy", "dst", "print", "people", "peoplefail", "add", "edit", "standing")
 
 
 def find_chrome():
@@ -120,6 +120,7 @@ CLOCKS = {
     "peoplefail": [2026, 10, 17, 17, 30],
     "add": [2026, 10, 17, 17, 30],
     "edit": [2026, 10, 17, 17, 30],
+    "standing": [2026, 10, 17, 17, 30],
 }
 
 GATE_RE = re.compile(r"window\.location\.replace\('index\.html'\)")
@@ -132,7 +133,7 @@ HARNESS = r"""
   var FX=__FIXTURES__;
   try{localStorage.removeItem('boxkitchen_schedule_view');}catch(e){}
   /* manager mode is entered as staff do after the PIN once: the session flag, then the switch. The PIN is never typed. */
-  try{if(['mgr','copy','dst','print','people','peoplefail','add','edit'].indexOf(SCEN)>=0)sessionStorage.setItem('boxkitchen_mgr','1');else sessionStorage.removeItem('boxkitchen_mgr');}catch(e){}
+  try{if(['mgr','copy','dst','print','people','peoplefail','add','edit','standing'].indexOf(SCEN)>=0)sessionStorage.setItem('boxkitchen_mgr','1');else sessionStorage.removeItem('boxkitchen_mgr');}catch(e){}
   /* a fixed clock: new Date() and Date.now() say the scenario's moment */
   var RD=Date,c=FX.clocks[SCEN],NOW=new RD(c[0],c[1],c[2],c[3],c[4]).getTime();
   function FD(){
@@ -272,7 +273,7 @@ RUNNER = r"""
   function step(fn){steps.push(fn);}
   function run(){
     if(!steps.length){
-      if(['mgr','copy','dst','people','peoplefail','add','edit'].indexOf(H.scen)<0)ok(H.scen+': no request but GET, ever',writes().length===0,JSON.stringify(writes()));
+      if(['mgr','copy','dst','people','peoplefail','add','edit','standing'].indexOf(H.scen)<0)ok(H.scen+': no request but GET, ever',writes().length===0,JSON.stringify(writes()));
       var out=document.createElement('div');out.id='harnessResults';
       out.textContent=JSON.stringify({scen:H.scen,fails:F,log:H.log});
       document.body.appendChild(out);return;
@@ -1024,7 +1025,7 @@ RUNNER = r"""
   }
 
   /* --- Slice 5: People & notes --- */
-  if(['people','peoplefail','add','edit'].indexOf(H.scen)>=0){
+  if(['people','peoplefail','add','edit','standing'].indexOf(H.scen)>=0){
     var T5=H.tables;
     function pvNames(c){return all('.sched-pv-list[data-crew="'+c+'"] .sched-pv-row .sched-pv-name').map(txt);}
     function tableOrder(c){return T5.schedule_people.filter(function(p){return p.crew===c&&p.active;}).slice().sort(function(a,b){return a.sort_order-b.sort_order||a.id-b.id;}).map(function(p){return p.name;});}
@@ -1350,6 +1351,107 @@ RUNNER = r"""
     step(function(){
       var w=writes().slice(-2);
       ok('edit: the retry sends the identical PATCH and lands',w.length===2&&w[0].u===w[1].u&&w[0].body===w[1].body&&pvNames('day').indexOf('Rubidia S.')>=0,w.map(function(r){return r.body;}).join(' '));
+    });
+  }
+  if(H.scen==='standing'){
+    function nRows(){return all('.sched-pv-nrow .sched-pv-name').map(txt);}
+    function openN(l){var b=document.querySelector('#peopleView .sched-pv-nrow button[aria-label="Edit '+l+'"]');b&&b.click();return !!b;}
+    function day(i){return document.querySelector('#standingDays .sched-pick[data-day="'+i+'"]');}
+    function setL(v){var i=byId('standingLabel');i.value=v;i.dispatchEvent(new Event('input'));}
+    function sSave(){byId('standingSave').click();}
+    function sErr(){return txt(byId('standingErr'));}
+    function sOpen(){return modalOpen5('standingModal');}
+    function nPatches(id){return writes().filter(function(r){return r.m==='PATCH'&&r.t==='schedule_standing'&&/\?id=eq\.(\d+)$/.exec(r.u)[1]===String(id);});}
+    var n0;
+    step(function(){return 200;});
+    step(function(){byId('mgrSwitch').click();return 50;});
+    step(function(){
+      byId('peopleBtn').click();
+      openN('Compost out');
+      ok('standing: titled, words filled, MO on, seven day buttons labelled',sOpen()&&txt(byId('standingTitle'))==='Edit standing note'&&byId('standingLabel').value==='Compost out'&&all('#standingDays .sched-pick').map(txt).join()==='SU,MO,TU,WE,TH,FR,SA'&&day(1).getAttribute('aria-pressed')==='true'&&day(2).getAttribute('aria-pressed')==='false'&&day(2).getAttribute('aria-label')==='Tuesday');
+      ok('standing: #standingLabel computes to 16px',getComputedStyle(byId('standingLabel')).fontSize==='16px',getComputedStyle(byId('standingLabel')).fontSize);
+      var bt=all('#standingDays .sched-pick').map(function(b){return Math.round(b.getBoundingClientRect().top);});
+      ok('standing: the day buttons fit the phone width (they wrap)',getComputedStyle(byId('standingDays')).flexWrap==='wrap'&&all('#standingDays .sched-pick').every(function(b){return b.getBoundingClientRect().right<=byId('standingDays').getBoundingClientRect().right+1;}),bt.join());
+      day(2).click();sSave();return 50;
+    });
+    step(function(){
+      var w=writes();
+      ok('standing: adding Tuesday sends only the days',w.length===1&&w[0].m==='PATCH'&&/\/schedule_standing\?id=eq\.2$/.test(w[0].u)&&w[0].body==='{"weekdays":[1,2]}',w[0]&&w[0].body);
+      ok('standing: the row reads Mon Tue',nRows().indexOf('Compost out · Mon Tue')>=0&&/Saved/.test(toast().text),nRows().join('|'));
+      byId('pvDone').click();return 150;
+    });
+    step(function(){
+      ok('standing: Tuesday\'s Day view shows Compost out',notes().indexOf('Compost out')>=0,notes().join('|'));
+      byId('viewWeekBtn').click();return 30;
+    });
+    step(function(){
+      ok('standing: the Week grid has Compost under MO and TU',cells('Compost out').map(txt).join('|')==='|Compost out|Compost out||||',cells('Compost out').map(txt).join('|'));
+      byId('viewDayBtn').click();
+      byId('peopleBtn').click();
+      openN('Trash out by 8pm');setL('  Trash   out by 9pm ');sSave();return 50;
+    });
+    step(function(){
+      var w=writes()[writes().length-1];
+      ok('standing: new words send only the label, tidied',w.body==='{"label":"Trash out by 9pm"}'&&/id=eq\.1$/.test(w.u),w.body);
+      openN('Trash out by 9pm');
+      n0=H.reqs.length;
+      [0,2,4].forEach(function(i){day(i).click();});
+      ok('standing: every day off → Save off',byId('standingSave').disabled);
+      day(0).click();setL('   ');
+      ok('standing: words emptied → Save off',byId('standingSave').disabled);
+      setL('compost out');sSave();
+      ok('standing: the same words as another note are refused',txt(byId('standingInfo'))==='There’s already a note called Compost out.'&&sOpen(),txt(byId('standingInfo')));
+      ok('standing: ...and nothing is sent',H.reqs.length===n0);
+      byId('standingCancel').click();
+      document.querySelector('#peopleView .sched-pv-add[onclick*="openStanding"]').click();
+      ok('standing: the add box, no Remove',txt(byId('standingTitle'))==='Add a standing note'&&getComputedStyle(byId('standingRemove')).display==='none'&&byId('standingSave').disabled);
+      setL('Grease trap');day(4).click();n0=reads('schedule_standing').length;sSave();return 60;
+    });
+    step(function(){
+      var w=writes()[writes().length-1];
+      ok('standing: Add reads the notes first',reads('schedule_standing').length===n0+1);
+      ok('standing: Add posts the five keys',w.m==='POST'&&w.t==='schedule_standing'&&w.body==='{"location":"Tempest","label":"Grease trap","weekdays":[4],"sort_order":30,"active":true}',w.body);
+      ok('standing: Grease trap listed last',nRows().slice(-1)[0]==='Grease trap · Thu'&&/Added/.test(toast().text),nRows().join('|'));
+      byId('pvDone').click();return 150;
+    });
+    step(function(){
+      all('#dayStrip .sched-day')[4].click();
+      ok('standing: Thursday shows it',notes().indexOf('Grease trap')>=0,notes().join('|'));
+      ok('standing: the paper has its row',all('#printSheet tbody th').some(function(t){return txt(t)==='Grease trap';}));
+      byId('peopleBtn').click();
+      openN('Compost out');byId('standingRemove').click();
+      ok('standing: Remove asks first',txt(byId('standingConfirm'))==='Remove Compost out from every week? To get it back, add it again.'&&txt(byId('standingSave'))==='Remove');
+      sSave();return 50;
+    });
+    step(function(){
+      var w=writes()[writes().length-1];
+      ok('standing: Remove sends only active false',w.body==='{"active":false}'&&/id=eq\.2$/.test(w.u),w.body);
+      ok('standing: gone from the screen',nRows().join('|')==='Trash out by 9pm · Sun Tue Thu|Grease trap · Thu'&&/Removed/.test(toast().text),nRows().join('|'));
+      byId('pvDone').click();return 150;
+    });
+    step(function(){
+      all('#dayStrip .sched-day')[1].click();
+      ok('standing: gone from Monday',notes().indexOf('Compost out')<0,notes().join('|'));
+      byId('viewWeekBtn').click();
+      ok('standing: gone from the Week grid',!gridRow('Compost out'));
+      byId('viewDayBtn').click();
+      byId('peopleBtn').click();
+      openN('Grease trap');day(5).click();H.nextWrite.push('err0');sSave();return 50;
+    });
+    step(function(){
+      ok('standing: no answer → box open, nothing changes',sErr()==='No answer. Check the wifi and try again.'&&sOpen()&&nRows().indexOf('Grease trap · Thu')>=0,sErr());
+      H.nextWrite.push('e400');sSave();return 50;
+    });
+    step(function(){
+      ok('standing: refused → the reason, nothing changes',sErr()==='Not saved (error 400). Try again.'&&sOpen()&&nRows().indexOf('Grease trap · Thu')>=0,sErr());
+      H.nextWrite.push('hold');sSave();sSave();saveStanding();
+      ok('standing: a double tap sends one request',nPatches(4).length===3);
+      ok('standing: locked while saving',byId('standingSave').disabled&&byId('standingCancel').disabled);
+      H.release();return 40;
+    });
+    step(function(){
+      var ps=nPatches(4);
+      ok('standing: every retry identical, and it lands',ps.every(function(r){return r.body==='{"weekdays":[4,5]}';})&&nRows().indexOf('Grease trap · Thu Fri')>=0&&!sOpen(),ps.map(function(r){return r.body;}).join(' '));
     });
   }
   window.addEventListener('load',function(){setTimeout(run,0);});

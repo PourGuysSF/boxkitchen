@@ -110,6 +110,7 @@ body.sched-editing .sched-week-bar,body.sched-editing .view-toggle,body.sched-ed
 .sched-pv-info:empty{display:none}
 .modal .mgr-retire-btn{margin-bottom:14px}
 .mgr-retire-btn:disabled{border-color:var(--edge);color:var(--faint);cursor:default}
+.modal input[type="text"].sched-standing-input,.sched-standing-input{font-size:16px}
 .sched-err button{margin-top:14px;min-height:44px;padding:8px 18px;background:var(--paper);border:1px solid var(--ink);border-radius:6px;font-family:var(--font-cond);font-weight:600;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
 @media print{
   @page{size:letter landscape;margin:10mm}
@@ -239,6 +240,27 @@ body.sched-editing .sched-week-bar,body.sched-editing .view-toggle,body.sched-ed
   </div>
 </div>
 
+<!-- A standing note: add, edit, remove (manager, Slice 5) -->
+<div class="modal-bg" id="standingModal">
+  <div class="modal">
+    <h3 id="standingTitle"></h3>
+    <div id="standingForm">
+      <label for="standingLabel">Words</label>
+      <input type="text" id="standingLabel" class="sched-standing-input" maxlength="40" autocomplete="off">
+      <label>Days</label>
+      <div class="sched-picks" id="standingDays"></div>
+      <button type="button" class="mgr-retire-btn" id="standingRemove" onclick="askRemove()">Remove</button>
+    </div>
+    <div class="sched-copyinfo" id="standingConfirm"></div>
+    <div class="sched-pv-info" id="standingInfo"></div>
+    <div class="modal-err" id="standingErr"></div>
+    <div class="modal-btns">
+      <button type="button" class="modal-btn cancel" id="standingCancel" onclick="closeStanding()">Cancel</button>
+      <button type="button" class="modal-btn save" id="standingSave" onclick="saveStanding()">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- Manager PIN modal -->
 <div class="modal-bg" id="pinModal">
   <div class="modal">
@@ -270,7 +292,7 @@ var QUICK_MAX=8;
 /* Slice 3: copy last week. loadedKey = the week whose load succeeded (null while loading or after a failure). */
 var loadedKey=null,copyPick=null;
 /* Slice 5: the People & notes screen. pvLocked = a failed save whose re-read also failed. */
-var pv=null;   // the person box
+var pv=null,sn=null;   // the person box, the note box
 var peopleView=false,pvBusy=false,pvLocked=false,pvSorts=[],pvErrMsg='';
 var PEOPLE_Q='select=id,name,crew,sort_order,active&location=eq.Tempest&order=crew.asc,sort_order.asc,id.asc';
 var QUICK_DEFAULT={
@@ -806,8 +828,8 @@ function openPeople(){
   window.scrollTo(0,0);
 }
 function closePeople(){
-  if(!peopleView||pvBusy||(pv&&pv.saving))return;
-  closePerson();
+  if(!peopleView||pvSaving())return;
+  closePerson();closeStanding();
   destroyPvSorts();
   document.body.classList.remove('sched-editing');
   peopleView=false;
@@ -935,7 +957,7 @@ function nameClash(list,name,exceptId){
 }
 function clashText(p){return p.active?p.name+' is already on the list.':p.name+' is under Left. Use Bring back.';}
 function openPerson(mode,crew,id){
-  if(!mgr||!peopleView||pvBusy||pvLocked||pv)return;
+  if(!mgr||!peopleView||pvBusy||pvLocked||pv||sn)return;
   var cur=mode==='edit'?personById(id):null;
   if(mode==='edit'&&!cur)return;
   pv={mode:mode,id:cur?cur.id:null,cur:cur,crew:cur?cur.crew:crew,saving:false,maybeSent:false,confirm:false,boxes:null};
@@ -1054,8 +1076,118 @@ function bringBack(id){
     loadSeq++;takePerson(row);paintPeople();render();showToast(row.name+' is back','success');
   });
 }
-/* Step 6 fills this in. */
-function openStanding(){}
+function pvSaving(){return pvBusy||!!(pv&&pv.saving)||!!(sn&&sn.saving);}
+
+/* ── the note box: standing notes. Remove = active false; to get one back, add it again. ── */
+var DAY_FULL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function sortedDays(a){return (a||[]).slice().sort(function(x,y){return x-y;});}
+function noteById(id){for(var i=0;i<standing.length;i++)if(standing[i].id===id)return standing[i];return null;}
+function noteClash(list,label,exceptId){
+  var l=label.toLowerCase();
+  for(var i=0;i<list.length;i++)if(list[i].id!==exceptId&&tidyNote(list[i].label).toLowerCase()===l)return list[i];
+  return null;
+}
+function openStanding(mode,id){
+  if(!mgr||!peopleView||pvBusy||pvLocked||pv||sn)return;
+  var cur=mode==='edit'?noteById(id):null;
+  if(mode==='edit'&&!cur)return;
+  sn={mode:mode,id:cur?cur.id:null,cur:cur,days:cur?sortedDays(cur.weekdays):[],saving:false,maybeSent:false,confirm:false};
+  document.getElementById('standingLabel').value=cur?cur.label:'';
+  document.getElementById('standingDays').innerHTML=DAY_AB.map(function(a,i){return '<button type="button" class="sched-pick" data-day="'+i+'" aria-label="'+DAY_FULL[i]+'" aria-pressed="false" onclick="toggleDay('+i+')">'+a+'</button>';}).join('');
+  document.getElementById('standingInfo').textContent='';
+  showErr('standingErr','');
+  paintStanding();
+  document.getElementById('standingModal').classList.add('show');
+}
+function paintStanding(){
+  var S=sn;if(!S)return;
+  var label=tidyNote(document.getElementById('standingLabel').value),b=S.saving;
+  document.getElementById('standingTitle').textContent=S.confirm?'Remove standing note':S.mode==='add'?'Add a standing note':'Edit standing note';
+  document.getElementById('standingForm').style.display=S.confirm?'none':'';
+  var cf=document.getElementById('standingConfirm');
+  cf.style.display=S.confirm?'':'none';
+  cf.textContent=S.confirm?'Remove '+S.cur.label+' from every week? To get it back, add it again.':'';
+  document.getElementById('standingLabel').disabled=b;
+  all('#standingDays .sched-pick').forEach(function(x){x.setAttribute('aria-pressed',String(S.days.indexOf(+x.getAttribute('data-day'))>=0));x.disabled=b;});
+  var rm=document.getElementById('standingRemove');rm.style.display=S.mode==='edit'?'':'none';rm.disabled=b;
+  var sv=document.getElementById('standingSave');
+  sv.textContent=b?'Saving…':S.confirm?'Remove':'Save';
+  sv.disabled=b||(!S.confirm&&(!label||!S.days.length));
+  document.getElementById('standingCancel').disabled=b;
+}
+function toggleDay(i){
+  var S=sn;if(!S||S.saving||S.confirm)return;
+  var k=S.days.indexOf(i);if(k>=0)S.days.splice(k,1);else{S.days.push(i);S.days=sortedDays(S.days);}
+  document.getElementById('standingInfo').textContent='';
+  paintStanding();
+}
+function closeStanding(){if(!sn||sn.saving)return;sn=null;document.getElementById('standingModal').classList.remove('show');}
+function standingFail(S,s,unsent){
+  S.saving=false;
+  if(s===0&&!unsent)S.maybeSent=true;
+  if(sn!==S)return;
+  showErr('standingErr',s===0?'No answer. Check the wifi and try again.':'Not saved (error '+s+'). Try again.');
+  paintStanding();
+}
+function standingDone(S,msg){
+  S.saving=false;
+  sortStanding();
+  loadSeq++;
+  if(sn===S){sn=null;document.getElementById('standingModal').classList.remove('show');}
+  paintPeople();render();showToast(msg,'success');
+}
+function takeNote(row){
+  for(var i=0;i<standing.length;i++)if(standing[i].id===row.id){standing[i]=row;return;}
+  standing.push(row);
+}
+function askRemove(){
+  var S=sn;if(!S||S.saving||S.mode!=='edit')return;
+  S.confirm=true;showErr('standingErr','');document.getElementById('standingInfo').textContent='';paintStanding();
+}
+function saveStanding(){
+  var S=sn;if(!S||S.saving)return;
+  if(S.confirm){patchNote(S,{active:false},'Removed');return;}
+  var label=tidyNote(document.getElementById('standingLabel').value);
+  if(!label||!S.days.length)return;
+  var c=noteClash(standing,label,S.id);
+  if(c){document.getElementById('standingInfo').textContent='There’s already a note called '+c.label+'.';return;}
+  document.getElementById('standingInfo').textContent='';
+  if(S.mode==='add'){addNote(S,label);return;}
+  var body={};
+  if(label!==S.cur.label)body.label=label;
+  if(sortedDays(S.cur.weekdays).join()!==S.days.join())body.weekdays=S.days.slice();
+  if(!Object.keys(body).length){closeStanding();return;}
+  patchNote(S,body,'Saved');
+}
+function patchNote(S,body,msg){
+  S.saving=true;showErr('standingErr','');paintStanding();
+  api('PATCH','schedule_standing','id=eq.'+S.id,body,function(r,s){
+    var row=oneRow(r,s,S.id);
+    if(!row){standingFail(S,s);return;}
+    if(row.active===false)standing=standing.filter(function(x){return x.id!==row.id;});
+    else takeNote(row);
+    standingDone(S,msg);
+  });
+}
+/* An insert is not safe to repeat: read first, as Add a person. */
+function addNote(S,label){
+  S.saving=true;showErr('standingErr','');paintStanding();
+  api('GET','schedule_standing','select=id,label,weekdays,sort_order&location=eq.Tempest&active=eq.true&order=sort_order.asc,id.asc',null,function(fresh){
+    if(!Array.isArray(fresh)){standingFail(S,0,true);return;}
+    if(S.maybeSent){
+      var got=fresh.filter(function(x){return x.label===label&&sortedDays(x.weekdays).join()===S.days.join();})[0];
+      if(got){standing=fresh;standingDone(S,'Added');return;}
+    }
+    var c=noteClash(fresh,label,null);
+    if(c){S.saving=false;if(sn===S){document.getElementById('standingInfo').textContent='There’s already a note called '+c.label+'.';paintStanding();}return;}
+    var mx=0;fresh.forEach(function(x){if(x.sort_order>mx)mx=x.sort_order;});
+    api('POST','schedule_standing',null,{location:'Tempest',label:label,weekdays:S.days.slice(),sort_order:mx+10,active:true},function(r,s){
+      var row=oneRow(r,s,null);
+      if(!row){standingFail(S,s);return;}
+      standing=fresh;takeNote(row);standingDone(S,'Added');
+    });
+  },API_TIMEOUT);
+}
 
 function showToast(msg,type){
   var t=document.getElementById('toast');
@@ -1077,7 +1209,7 @@ document.addEventListener('visibilitychange',function(){
 // ── MANAGER MODE ── (staff view only reads; the switch turns boxes and notes into buttons)
 function toggleMgr(){
   if(mgr){
-    if(peopleView){if(pvBusy||(pv&&pv.saving)){showToast('Still saving…','error');return;}closePeople();}
+    if(peopleView){if(pvSaving()){showToast('Still saving…','error');return;}closePeople();}
     mgr=false;document.getElementById('mgrSwitch').classList.remove('on');render();return;
   }
   if(sessionStorage.getItem('boxkitchen_mgr')==='1'){mgr=true;document.getElementById('mgrSwitch').classList.add('on');render();return;}
@@ -1106,6 +1238,9 @@ document.getElementById('pinModal').addEventListener('click',function(e){if(e.ta
 document.getElementById('boxModal').addEventListener('click',function(e){if(e.target===this)closeBox();});
 document.getElementById('noteModal').addEventListener('click',function(e){if(e.target===this)closeNote();});
 document.getElementById('copyModal').addEventListener('click',function(e){if(e.target===this)closeCopy();});
+document.getElementById('standingModal').addEventListener('click',function(e){if(e.target===this)closeStanding();});
+document.getElementById('standingLabel').addEventListener('input',function(){document.getElementById('standingInfo').textContent='';paintStanding();});
+document.getElementById('standingLabel').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveStanding();}});
 document.getElementById('personModal').addEventListener('click',function(e){if(e.target===this)closePerson();});
 document.getElementById('personName').addEventListener('input',function(){document.getElementById('personInfo').textContent='';paintPerson();});
 document.getElementById('personName').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();savePerson();}});
