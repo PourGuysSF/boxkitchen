@@ -103,6 +103,13 @@ body.sched-editing .sched-week-bar,body.sched-editing .view-toggle,body.sched-ed
 .sched-pv-row.sortable-ghost{background:var(--press);outline:1px dashed var(--dash);outline-offset:-1px}
 .sched-pv-row.sortable-chosen{background:var(--press);box-shadow:inset 0 0 0 1px var(--ink)}
 .sched-pv-row.sortable-drag{background:var(--paper);box-shadow:0 6px 20px rgba(0,0,0,0.18)}
+/* The person box (Slice 5). 16px or iOS zooms: qualified, as above (#135). */
+.modal input[type="text"].sched-person-input,.sched-person-input{font-size:16px}
+.sched-hint{margin:6px 0 14px;font-size:0.85rem;color:var(--grey)}
+.sched-pv-info{margin-bottom:10px;color:var(--ink);font-weight:500}
+.sched-pv-info:empty{display:none}
+.modal .mgr-retire-btn{margin-bottom:14px}
+.mgr-retire-btn:disabled{border-color:var(--edge);color:var(--faint);cursor:default}
 .sched-err button{margin-top:14px;min-height:44px;padding:8px 18px;background:var(--paper);border:1px solid var(--ink);border-radius:6px;font-family:var(--font-cond);font-weight:600;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
 @media print{
   @page{size:letter landscape;margin:10mm}
@@ -205,6 +212,33 @@ body.sched-editing .sched-week-bar,body.sched-editing .view-toggle,body.sched-ed
   </div>
 </div>
 
+<!-- A person: add, edit, retire (manager, Slice 5) -->
+<div class="modal-bg" id="personModal">
+  <div class="modal">
+    <h3 id="personTitle"></h3>
+    <div id="personForm">
+      <label for="personName">Name</label>
+      <input type="text" id="personName" class="sched-person-input" maxlength="30" autocomplete="off" autocapitalize="words">
+      <div class="sched-hint">As it goes on the wall, e.g. Maria G. No phone numbers.</div>
+      <div class="sched-picks" id="personCrew">
+        <button type="button" class="sched-pick" data-crew="day" aria-pressed="false" onclick="pickCrew('day')">Day crew</button>
+        <button type="button" class="sched-pick" data-crew="night" aria-pressed="false" onclick="pickCrew('night')">Night crew</button>
+      </div>
+      <button type="button" class="mgr-retire-btn" id="personRetire" onclick="askRetire()">Retire</button>
+    </div>
+    <div id="personConfirm">
+      <div class="sched-copyinfo" id="retireInfo"></div>
+      <div class="sched-copysub" id="retireBoxes"></div>
+    </div>
+    <div class="sched-pv-info" id="personInfo"></div>
+    <div class="modal-err" id="personErr"></div>
+    <div class="modal-btns">
+      <button type="button" class="modal-btn cancel" id="personCancel" onclick="closePerson()">Cancel</button>
+      <button type="button" class="modal-btn save" id="personSave" onclick="savePerson()">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- Manager PIN modal -->
 <div class="modal-bg" id="pinModal">
   <div class="modal">
@@ -236,6 +270,7 @@ var QUICK_MAX=8;
 /* Slice 3: copy last week. loadedKey = the week whose load succeeded (null while loading or after a failure). */
 var loadedKey=null,copyPick=null;
 /* Slice 5: the People & notes screen. pvLocked = a failed save whose re-read also failed. */
+var pv=null;   // the person box
 var peopleView=false,pvBusy=false,pvLocked=false,pvSorts=[],pvErrMsg='';
 var PEOPLE_Q='select=id,name,crew,sort_order,active&location=eq.Tempest&order=crew.asc,sort_order.asc,id.asc';
 var QUICK_DEFAULT={
@@ -771,7 +806,8 @@ function openPeople(){
   window.scrollTo(0,0);
 }
 function closePeople(){
-  if(!peopleView||pvBusy)return;
+  if(!peopleView||pvBusy||(pv&&pv.saving))return;
+  closePerson();
   destroyPvSorts();
   document.body.classList.remove('sched-editing');
   peopleView=false;
@@ -888,9 +924,137 @@ function pvReread(){
     paintPeople();
   },API_TIMEOUT);
 }
-/* Steps 5 and 6 fill these in. */
-function openPerson(){}
-function bringBack(){}
+/* ── the person box: Add, Edit, Retire; and Bring back ── */
+function tidyName(s){return String(s||'').replace(/\s+/g,' ').trim();}
+function maxSort(list,crew,exceptId){var m=0;list.forEach(function(p){if(p.crew===crew&&p.id!==exceptId&&p.sort_order>m)m=p.sort_order;});return m;}
+/* Another person with this name (case ignored), active or not. */
+function nameClash(list,name,exceptId){
+  var n=name.toLowerCase();
+  for(var i=0;i<list.length;i++)if(list[i].id!==exceptId&&tidyName(list[i].name).toLowerCase()===n)return list[i];
+  return null;
+}
+function clashText(p){return p.active?p.name+' is already on the list.':p.name+' is under Left. Use Bring back.';}
+function openPerson(mode,crew,id){
+  if(!mgr||!peopleView||pvBusy||pvLocked||pv)return;
+  var cur=mode==='edit'?personById(id):null;
+  if(mode==='edit'&&!cur)return;
+  pv={mode:mode,id:cur?cur.id:null,cur:cur,crew:cur?cur.crew:crew,saving:false,maybeSent:false,confirm:false,boxes:null};
+  document.getElementById('personName').value=cur?cur.name:'';
+  document.getElementById('personInfo').textContent='';
+  showErr('personErr','');
+  paintPerson();
+  document.getElementById('personModal').classList.add('show');
+}
+function paintPerson(){
+  var P=pv;if(!P)return;
+  var name=tidyName(document.getElementById('personName').value),b=P.saving;
+  document.getElementById('personTitle').textContent=P.confirm?'Retire '+P.cur.name:P.mode==='add'?'Add to '+P.crew+' crew':'Edit '+P.cur.name;
+  document.getElementById('personForm').style.display=P.confirm?'none':'';
+  document.getElementById('personConfirm').style.display=P.confirm?'':'none';
+  document.getElementById('personName').disabled=b;
+  all('#personCrew .sched-pick').forEach(function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-crew')===P.crew));x.disabled=b;});
+  var rt=document.getElementById('personRetire');rt.style.display=P.mode==='edit'?'':'none';rt.disabled=b;
+  if(P.confirm){
+    var n=P.cur.name;
+    document.getElementById('retireInfo').textContent='Retire '+n+'? '+n+' comes off new weeks and moves to Left. Nothing is deleted; Bring back undoes it.';
+    var t;
+    if(P.boxes==='loading')t='Checking '+n+'’s boxes from tomorrow on…';
+    else if(P.boxes==='fail')t='Couldn’t check '+n+'’s boxes from tomorrow on.';
+    else if(!P.boxes.length)t='No boxes from tomorrow on.';
+    else{
+      var ds=P.boxes.slice(0,7).map(function(k){var a=k.split('-'),d=new Date(+a[0],+a[1]-1,+a[2]);return DAY_SHORT[d.getDay()]+' '+md(d);}).join(', ');
+      if(P.boxes.length>7)ds+=' and '+(P.boxes.length-7)+' more';
+      t=n+' still has '+P.boxes.length+' box'+(P.boxes.length===1?'':'es')+' from tomorrow on: '+ds+'. They stay until you clear them.';
+    }
+    document.getElementById('retireBoxes').textContent=t;
+  }
+  var sv=document.getElementById('personSave');
+  sv.textContent=b?'Saving…':P.confirm?'Retire':'Save';
+  sv.disabled=b||(!P.confirm&&!name);
+  document.getElementById('personCancel').disabled=b;
+}
+function pickCrew(c){if(!pv||pv.saving||pv.confirm)return;pv.crew=c;document.getElementById('personInfo').textContent='';paintPerson();}
+function closePerson(){if(!pv||pv.saving)return;pv=null;document.getElementById('personModal').classList.remove('show');}
+function personFail(P,s,unsent){
+  P.saving=false;
+  if(s===0&&!unsent)P.maybeSent=true;
+  if(pv!==P)return;
+  showErr('personErr',s===0?'No answer. Check the wifi and try again.':'Not saved (error '+s+'). Try again.');
+  paintPerson();
+}
+function personDone(P,msg){
+  P.saving=false;
+  loadSeq++;   // a quiet reload in flight holds the old list: drop it
+  if(pv===P){pv=null;document.getElementById('personModal').classList.remove('show');}
+  paintPeople();render();showToast(msg,'success');
+}
+function savePerson(){
+  var P=pv;if(!P||P.saving)return;
+  if(P.confirm){retirePerson(P);return;}
+  var name=tidyName(document.getElementById('personName').value);
+  if(!name)return;
+  var c=nameClash(people,name,P.id);
+  if(c){document.getElementById('personInfo').textContent=clashText(c);return;}
+  document.getElementById('personInfo').textContent='';
+  if(P.mode==='add'){addPerson(P,name);return;}
+  var body={};
+  if(name!==P.cur.name)body.name=name;
+  if(P.crew!==P.cur.crew){body.crew=P.crew;body.sort_order=maxSort(people,P.crew,P.id)+10;}
+  if(!Object.keys(body).length){closePerson();return;}
+  patchPerson(P,body,'Saved');
+}
+function patchPerson(P,body,msg){
+  P.saving=true;showErr('personErr','');paintPerson();
+  api('PATCH','schedule_people','id=eq.'+P.id,body,function(r,s){
+    var row=oneRow(r,s,P.id);
+    if(!row){personFail(P,s);return;}
+    takePerson(row);personDone(P,msg);
+  });
+}
+/* An insert is not safe to repeat: read first. If an earlier try got no
+   answer and the person is now there, it landed: no second POST. */
+function addPerson(P,name){
+  P.saving=true;showErr('personErr','');paintPerson();
+  api('GET','schedule_people',PEOPLE_Q,null,function(fresh){
+    if(!Array.isArray(fresh)){personFail(P,0,true);return;}
+    if(P.maybeSent){
+      var got=fresh.filter(function(p){return p.active&&p.name===name&&p.crew===P.crew;})[0];
+      if(got){people=fresh;sortPeople();personDone(P,'Added '+name);return;}
+    }
+    var c=nameClash(fresh,name,null);
+    if(c){P.saving=false;if(pv===P){document.getElementById('personInfo').textContent=clashText(c);paintPerson();}return;}
+    var body={location:'Tempest',name:name,crew:P.crew,sort_order:maxSort(fresh,P.crew,null)+10,active:true};
+    api('POST','schedule_people',null,body,function(r,s){
+      var row=oneRow(r,s,null);
+      if(!row){personFail(P,s);return;}
+      people=fresh;takePerson(row);personDone(P,'Added '+row.name);
+    });
+  },API_TIMEOUT);
+}
+function askRetire(){
+  var P=pv;if(!P||P.saving||P.mode!=='edit')return;
+  P.confirm=true;P.boxes='loading';showErr('personErr','');document.getElementById('personInfo').textContent='';paintPerson();
+  api('GET','schedule_shifts','select=work_date,kind&person_id=eq.'+P.id+'&work_date=gte.'+keyOf(addDays(new Date(),1)),null,function(r){
+    if(pv!==P)return;
+    P.boxes=Array.isArray(r)?r.filter(function(x){return x.kind;}).map(function(x){return x.work_date;}).sort():'fail';
+    paintPerson();
+  },API_TIMEOUT);
+}
+function retirePerson(P){patchPerson(P,{active:false},'Retired '+P.cur.name);}
+function bringBack(id){
+  if(!mgr||!peopleView||pvBusy||pvLocked||pv)return;
+  var p=personById(id);if(!p||p.active)return;
+  var c=people.filter(function(x){return x.active&&x.id!==p.id&&tidyName(x.name).toLowerCase()===tidyName(p.name).toLowerCase();})[0];
+  if(c){showToast(c.name+' is already on the list.','error');return;}
+  setPvBusy(true);
+  api('PATCH','schedule_people','id=eq.'+p.id,{active:true,sort_order:maxSort(people,p.crew,p.id)+10},function(r,s){
+    var row=oneRow(r,s,p.id);
+    pvBusy=false;
+    if(!row){lockPv();showToast(s===0?'No answer. Check the wifi and try again.':'Not saved (error '+s+'). Try again.','error');return;}
+    loadSeq++;takePerson(row);paintPeople();render();showToast(row.name+' is back','success');
+  });
+}
+/* Step 6 fills this in. */
 function openStanding(){}
 
 function showToast(msg,type){
@@ -913,7 +1077,7 @@ document.addEventListener('visibilitychange',function(){
 // ── MANAGER MODE ── (staff view only reads; the switch turns boxes and notes into buttons)
 function toggleMgr(){
   if(mgr){
-    if(peopleView){if(pvBusy){showToast('Still saving…','error');return;}closePeople();}
+    if(peopleView){if(pvBusy||(pv&&pv.saving)){showToast('Still saving…','error');return;}closePeople();}
     mgr=false;document.getElementById('mgrSwitch').classList.remove('on');render();return;
   }
   if(sessionStorage.getItem('boxkitchen_mgr')==='1'){mgr=true;document.getElementById('mgrSwitch').classList.add('on');render();return;}
@@ -942,6 +1106,9 @@ document.getElementById('pinModal').addEventListener('click',function(e){if(e.ta
 document.getElementById('boxModal').addEventListener('click',function(e){if(e.target===this)closeBox();});
 document.getElementById('noteModal').addEventListener('click',function(e){if(e.target===this)closeNote();});
 document.getElementById('copyModal').addEventListener('click',function(e){if(e.target===this)closeCopy();});
+document.getElementById('personModal').addEventListener('click',function(e){if(e.target===this)closePerson();});
+document.getElementById('personName').addEventListener('input',function(){document.getElementById('personInfo').textContent='';paintPerson();});
+document.getElementById('personName').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();savePerson();}});
 document.getElementById('boxOther').addEventListener('input',onOther);
 document.getElementById('boxOther').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveBox();}});
 document.getElementById('noteInput').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveNote();}});

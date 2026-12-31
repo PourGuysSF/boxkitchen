@@ -48,7 +48,7 @@ CHROME_CANDIDATES = [
 ]
 PAGE = "tempest_schedule.html"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCENARIOS = ("ok", "monthend", "yearend", "fail", "empty", "mgr", "copy", "dst", "print", "people", "peoplefail")
+SCENARIOS = ("ok", "monthend", "yearend", "fail", "empty", "mgr", "copy", "dst", "print", "people", "peoplefail", "add", "edit")
 
 
 def find_chrome():
@@ -118,6 +118,8 @@ CLOCKS = {
     "print": [2026, 10, 17, 17, 30],    # Tue Nov 17; then on to Nov 29 - Dec 5 (month end)
     "people": [2026, 10, 17, 17, 30],   # Slice 5: People & notes, manager
     "peoplefail": [2026, 10, 17, 17, 30],
+    "add": [2026, 10, 17, 17, 30],
+    "edit": [2026, 10, 17, 17, 30],
 }
 
 GATE_RE = re.compile(r"window\.location\.replace\('index\.html'\)")
@@ -130,7 +132,7 @@ HARNESS = r"""
   var FX=__FIXTURES__;
   try{localStorage.removeItem('boxkitchen_schedule_view');}catch(e){}
   /* manager mode is entered as staff do after the PIN once: the session flag, then the switch. The PIN is never typed. */
-  try{if(['mgr','copy','dst','print','people','peoplefail'].indexOf(SCEN)>=0)sessionStorage.setItem('boxkitchen_mgr','1');else sessionStorage.removeItem('boxkitchen_mgr');}catch(e){}
+  try{if(['mgr','copy','dst','print','people','peoplefail','add','edit'].indexOf(SCEN)>=0)sessionStorage.setItem('boxkitchen_mgr','1');else sessionStorage.removeItem('boxkitchen_mgr');}catch(e){}
   /* a fixed clock: new Date() and Date.now() say the scenario's moment */
   var RD=Date,c=FX.clocks[SCEN],NOW=new RD(c[0],c[1],c[2],c[3],c[4]).getTime();
   function FD(){
@@ -149,6 +151,13 @@ HARNESS = r"""
       {person_id:9,work_date:'2026-11-16',kind:'shift',shift_text:'5pm-CL',training:false,updated_at:'2026-11-14T20:00:00Z'},
       {person_id:1,work_date:'2026-11-24',kind:null,shift_text:null,training:false,updated_at:'2026-11-14T20:00:00Z'},
       {person_id:9,work_date:'2026-12-08',kind:'shift',shift_text:'5pm-CL',training:false,updated_at:'2026-11-14T20:00:00Z'}]);
+  }
+  if(SCEN==='edit'){
+    /* Pablo: a shift Thu 11/19, OFF Fri 11/20, a cleared box Sat 11/21 (not counted) */
+    FX.shifts=FX.shifts.concat([
+      {person_id:6,work_date:'2026-11-19',kind:'shift',shift_text:'5pm-CL',training:false,updated_at:'2026-11-14T20:00:00Z'},
+      {person_id:6,work_date:'2026-11-20',kind:'off',shift_text:null,training:false,updated_at:'2026-11-14T20:00:00Z'},
+      {person_id:6,work_date:'2026-11-21',kind:null,shift_text:null,training:false,updated_at:'2026-11-14T20:00:00Z'}]);
   }
   var T={schedule_people:SCEN==='empty'?[]:FX.people,schedule_shifts:SCEN==='empty'?[]:FX.shifts,
          schedule_day_notes:SCEN==='empty'?[]:FX.notes,schedule_standing:FX.standing};
@@ -263,7 +272,7 @@ RUNNER = r"""
   function step(fn){steps.push(fn);}
   function run(){
     if(!steps.length){
-      if(['mgr','copy','dst','people','peoplefail'].indexOf(H.scen)<0)ok(H.scen+': no request but GET, ever',writes().length===0,JSON.stringify(writes()));
+      if(['mgr','copy','dst','people','peoplefail','add','edit'].indexOf(H.scen)<0)ok(H.scen+': no request but GET, ever',writes().length===0,JSON.stringify(writes()));
       var out=document.createElement('div');out.id='harnessResults';
       out.textContent=JSON.stringify({scen:H.scen,fails:F,log:H.log});
       document.body.appendChild(out);return;
@@ -1015,7 +1024,7 @@ RUNNER = r"""
   }
 
   /* --- Slice 5: People & notes --- */
-  if(H.scen==='people'||H.scen==='peoplefail'){
+  if(['people','peoplefail','add','edit'].indexOf(H.scen)>=0){
     var T5=H.tables;
     function pvNames(c){return all('.sched-pv-list[data-crew="'+c+'"] .sched-pv-row .sched-pv-name').map(txt);}
     function tableOrder(c){return T5.schedule_people.filter(function(p){return p.crew===c&&p.active;}).slice().sort(function(a,b){return a.sort_order-b.sort_order||a.id-b.id;}).map(function(p){return p.name;});}
@@ -1031,6 +1040,18 @@ RUNNER = r"""
     function patches(){return writes().filter(function(r){return r.m==='PATCH'&&r.t==='schedule_people';});}
     function toast(){var t=byId('toast');return {text:txt(t),err:t.classList.contains('error'),ok:t.classList.contains('success')};}
     function mgr(){return byId('mgrSwitch').classList.contains('on');}
+    function modalOpen5(id){return byId(id).classList.contains('show');}
+    function setName(v){var i=byId('personName');i.value=v;i.dispatchEvent(new Event('input'));}
+    function pSave(){byId('personSave').click();}
+    function pInfo(){return txt(byId('personInfo'));}
+    function pErr(){return txt(byId('personErr'));}
+    function openAdd(c){var b=all('#peopleView .sched-pv-add').filter(function(x){return txt(x)==='+ Add to '+c+' crew';})[0];b&&b.click();return !!b;}
+    function openEdit(n){var b=all('#peopleView .sched-pv-list button').filter(function(x){return x.getAttribute('aria-label')==='Edit '+n;})[0];b&&b.click();return !!b;}
+    function crewBtn(c){return document.querySelector('#personCrew .sched-pick[data-crew="'+c+'"]');}
+    function postsOf(n){return writes().filter(function(r){return r.m==='POST'&&r.t==='schedule_people'&&JSON.parse(r.body).name===n;});}
+    function rowsNamed(n){return T5.schedule_people.filter(function(p){return p.name===n;});}
+    function count(){var m=txt(byId('mgrCount')).match(/^(\d+)/);return m?+m[1]:-1;}
+    function lastW(){var w=writes();return w[w.length-1];}
     function shownPv(){return getComputedStyle(byId('peopleView')).display!=='none';}
   }
   if(H.scen==='people'){
@@ -1158,6 +1179,177 @@ RUNNER = r"""
       ok('peoplefail: the re-read failing too keeps the lists off',listsOff());
       ok('peoplefail: ...and says to reload',/Couldn’t check what saved\. Check the wifi and reload the page\./.test(txt(byId('pvErr')))&&getComputedStyle(byId('pvErr')).display!=='none',txt(byId('pvErr')));
       ok('peoplefail: ...Edit and Add stay off, Done stays on',all('#peopleView button').every(function(b){return b.id==='pvDone'?!b.disabled:b.disabled;}));
+    });
+  }
+  if(H.scen==='add'){
+    var c0,g0,n0;
+    step(function(){return 200;});
+    step(function(){byId('mgrSwitch').click();return 50;});
+    step(function(){
+      c0=count();
+      byId('peopleBtn').click();
+      openAdd('day');
+      ok('add: the box opens titled, Day crew picked, no Retire',modalOpen5('personModal')&&txt(byId('personTitle'))==='Add to day crew'&&crewBtn('day').getAttribute('aria-pressed')==='true'&&crewBtn('night').getAttribute('aria-pressed')==='false'&&getComputedStyle(byId('personRetire')).display==='none');
+      ok('add: the hint under the name',/As it goes on the wall, e\.g\. Maria G\. No phone numbers\./.test(txt(document.querySelector('#personModal .sched-hint'))));
+      ok('add: #personName computes to 16px',getComputedStyle(byId('personName')).fontSize==='16px',getComputedStyle(byId('personName')).fontSize);
+      n0=H.reqs.length;
+      setName('rubidia');pSave();
+      ok('add: an active name is refused',pInfo()==='Rubidia is already on the list.',pInfo());
+      setName('old timer');pSave();
+      ok('add: a retired name points to Bring back',pInfo()==='Old Timer is under Left. Use Bring back.',pInfo());
+      setName('   ');
+      ok('add: only spaces → Save off',byId('personSave').disabled);
+      ok('add: refusals send nothing',H.reqs.length===n0);
+      byId('personCancel').click();
+      ok('add: Cancel closes it',!modalOpen5('personModal'));
+      openAdd('night');setName('  Maria   G. ');
+      g0=reads('schedule_people').length;
+      pSave();return 60;
+    });
+    step(function(){
+      var w=writes();
+      ok('add: reads the people first',reads('schedule_people').length===g0+1);
+      ok('add: one POST, body exactly the five keys',w.length===1&&w[0].m==='POST'&&w[0].t==='schedule_people'&&w[0].u.indexOf('?')<0&&w[0].body==='{"location":"Tempest","name":"Maria G.","crew":"night","sort_order":100,"active":true}',w.map(function(r){return r.body;}).join());
+      ok('add: Maria shows last in NIGHT CREW',pvNames('night').join('|')==='Eddy V.|Pablo|Maria G.',pvNames('night').join('|'));
+      ok('add: the toast and the box closed',/Added Maria G\./.test(toast().text)&&toast().ok&&!modalOpen5('personModal'));
+      byId('pvDone').click();return 150;
+    });
+    step(function(){
+      ok('add: after Done, the count line is 7 higher',count()===c0+7,c0+' → '+count());
+      byId('peopleBtn').click();
+      openAdd('day');setName('Ana R.');
+      H.nextWrite.push('lost');pSave();return 60;
+    });
+    step(function(){
+      ok('add: a lost answer says so, the box stays open',pErr()==='No answer. Check the wifi and try again.'&&modalOpen5('personModal'),pErr());
+      pSave();return 60;
+    });
+    step(function(){
+      ok('add: the retry finds Ana and does not POST again',/Added Ana R\./.test(toast().text)&&postsOf('Ana R.').length===1&&rowsNamed('Ana R.').length===1&&rowsNamed('Ana R.')[0].sort_order===40,postsOf('Ana R.').length+' / '+rowsNamed('Ana R.').length);
+      ok('add: Ana on screen, last in DAY CREW',pvNames('day').slice(-1)[0]==='Ana R.');
+      openAdd('night');setName('Luis P.');
+      H.nextWrite.push('err0','e400');pSave();return 60;
+    });
+    step(function(){
+      ok('add: no answer → box open, page unchanged',pErr()==='No answer. Check the wifi and try again.'&&modalOpen5('personModal')&&pvNames('night').indexOf('Luis P.')<0);
+      pSave();return 60;
+    });
+    step(function(){
+      ok('add: refused → the reason, page unchanged',pErr()==='Not saved (error 400). Try again.'&&modalOpen5('personModal')&&pvNames('night').indexOf('Luis P.')<0,pErr());
+      pSave();return 60;
+    });
+    step(function(){
+      var ps=postsOf('Luis P.');
+      ok('add: every Luis POST identical, sort_order 110, and it lands',ps.length===3&&ps.every(function(r){return r.body===ps[0].body;})&&JSON.parse(ps[0].body).sort_order===110&&rowsNamed('Luis P.').length===1&&!modalOpen5('personModal'),ps.map(function(r){return r.body;}).join(' '));
+      openAdd('day');setName('Eva S.');
+      H.nextWrite.push('hold');pSave();pSave();return 40;
+    });
+    step(function(){
+      savePerson();
+      ok('add: a double tap sends one POST',postsOf('Eva S.').length===1);
+      ok('add: Save, Cancel and the backdrop locked while saving',byId('personSave').disabled&&byId('personCancel').disabled&&(byId('personModal').click(),modalOpen5('personModal')));
+      H.release();return 40;
+    });
+    step(function(){
+      ok('add: released, Eva lands once',rowsNamed('Eva S.').length===1&&!modalOpen5('personModal')&&pvNames('day').slice(-1)[0]==='Eva S.');
+      byId('pvDone').click();return 150;
+    });
+    step(function(){
+      H.plan.schedule_people=['hold'];
+      document.dispatchEvent(new Event('visibilitychange'));return 20;
+    });
+    step(function(){
+      byId('peopleBtn').click();
+      openAdd('night');setName('Rosa M.');pSave();return 60;
+    });
+    step(function(){
+      ok('add: Rosa added while a quiet reload is held',/Added Rosa M\./.test(toast().text));
+      H.release();return 100;
+    });
+    step(function(){
+      ok('add: the stale reload paints nothing over it',pvNames('night').join('|')==='Eddy V.|Pablo|Maria G.|Luis P.|Rosa M.'&&pvNames('day').join('|')==='Jose V.|Rubidia|Tom <b>&amp;</b> Co|Ana R.|Eva S.',pvNames('day').join('|')+' / '+pvNames('night').join('|'));
+      byId('pvDone').click();return 150;
+    });
+    step(function(){
+      ok('add: the week lists everyone added',['Maria G.','Ana R.','Luis P.','Eva S.','Rosa M.'].every(function(n){return !!rowFor(n);}));
+    });
+  }
+  if(H.scen==='edit'){
+    var c22,n1;
+    step(function(){return 200;});
+    step(function(){byId('mgrSwitch').click();return 50;});
+    step(function(){document.querySelector('button[aria-label="Next week"]').click();return 150;});
+    step(function(){c22=count();document.querySelector('button[aria-label="Previous week"]').click();return 150;});
+    step(function(){
+      byId('peopleBtn').click();
+      openEdit('Jose V.');
+      ok('edit: titled, the name filled, Retire shown',txt(byId('personTitle'))==='Edit Jose V.'&&byId('personName').value==='Jose V.'&&getComputedStyle(byId('personRetire')).display!=='none');
+      setName('Jose V');pSave();return 50;
+    });
+    step(function(){
+      var w=lastW();
+      ok('edit: a rename sends only the name',writes().length===1&&w.m==='PATCH'&&w.t==='schedule_people'&&/\?id=eq\.1$/.test(w.u)&&w.body==='{"name":"Jose V"}',w&&w.body);
+      ok('edit: saved, on screen',toast().text.indexOf('Saved')>=0&&pvNames('day')[0]==='Jose V');
+      n1=H.reqs.length;
+      openEdit('Pablo');pSave();
+      ok('edit: nothing changed → closes, no request',!modalOpen5('personModal')&&H.reqs.length===n1);
+      openEdit('Tom <b>&amp;</b> Co');crewBtn('night').click();pSave();return 50;
+    });
+    step(function(){
+      ok('edit: a crew move sends crew and sort_order only',lastW().body==='{"crew":"night","sort_order":100}',lastW().body);
+      ok('edit: Tom last in NIGHT CREW',pvNames('night').slice(-1)[0]==='Tom <b>&amp;</b> Co'&&pvNames('day').indexOf('Tom <b>&amp;</b> Co')<0);
+      byId('pvDone').click();return 150;
+    });
+    step(function(){
+      ok('edit: after Done, Tom is under Night crew in the week',dayRows().map(function(r){return r.name;}).join('|')==='Jose V|Rubidia|Eddy V.|Pablo|Tom <b>&amp;</b> Co',dayRows().map(function(r){return r.name;}).join('|'));
+      byId('peopleBtn').click();
+      n1=writes().length;
+      H.plan.schedule_shifts=['err'];
+      openEdit('Eddy V.');byId('personRetire').click();return 50;
+    });
+    step(function(){
+      ok('edit: the boxes read failing says so',txt(byId('retireBoxes'))==='Couldn’t check Eddy V.’s boxes from tomorrow on.',txt(byId('retireBoxes')));
+      ok('edit: ...and Retire stays on',!byId('personSave').disabled&&txt(byId('personSave'))==='Retire');
+      byId('personCancel').click();
+      ok('edit: Cancel writes nothing',!modalOpen5('personModal')&&writes().length===n1);
+      openEdit('Pablo');byId('personRetire').click();return 50;
+    });
+    step(function(){
+      var q=reads('schedule_shifts').slice(-1)[0];
+      ok('edit: the boxes read is Pablo\'s from tomorrow',!!q&&/person_id=eq\.6&work_date=gte\.2026-11-18$/.test(q.u),q&&q.u);
+      ok('edit: the confirm wording',txt(byId('retireInfo'))==='Retire Pablo? Pablo comes off new weeks and moves to Left. Nothing is deleted; Bring back undoes it.',txt(byId('retireInfo')));
+      ok('edit: two boxes listed, the cleared one not',txt(byId('retireBoxes'))==='Pablo still has 2 boxes from tomorrow on: Thu 11/19, Fri 11/20. They stay until you clear them.',txt(byId('retireBoxes')));
+      pSave();return 50;
+    });
+    step(function(){
+      ok('edit: Retire sends only active false',lastW().body==='{"active":false}'&&/\?id=eq\.6$/.test(lastW().u),lastW().body);
+      ok('edit: Pablo under LEFT',all('.sched-pv-lrow .sched-pv-name').map(txt).indexOf('Pablo · Night')>=0&&pvNames('night').indexOf('Pablo')<0&&/Retired Pablo/.test(toast().text));
+      byId('pvDone').click();return 150;
+    });
+    step(function(){
+      ok('edit: Nov 15 – 21 still shows Pablo (Pablo has boxes there)',!!rowFor('Pablo'));
+      document.querySelector('button[aria-label="Next week"]').click();return 150;
+    });
+    step(function(){
+      ok('edit: Nov 22 – 28 does not, and its count is 7 lower',!rowFor('Pablo')&&count()===c22-7,c22+' → '+count());
+      document.querySelector('button[aria-label="Previous week"]').click();return 150;
+    });
+    step(function(){
+      byId('peopleBtn').click();
+      document.querySelector('#peopleView button[aria-label="Bring back Old Timer"]').click();return 50;
+    });
+    step(function(){
+      ok('edit: Bring back sends active and sort_order',lastW().body==='{"active":true,"sort_order":110}'&&/\?id=eq\.9$/.test(lastW().u),lastW().body);
+      ok('edit: Old Timer last in NIGHT CREW',pvNames('night').slice(-1)[0]==='Old Timer'&&/Old Timer is back/.test(toast().text));
+      openEdit('Rubidia');setName('Rubidia S.');H.nextWrite.push('err0');pSave();return 50;
+    });
+    step(function(){
+      ok('edit: no answer → box open, page unchanged',pErr()==='No answer. Check the wifi and try again.'&&modalOpen5('personModal')&&pvNames('day').indexOf('Rubidia')>=0);
+      pSave();return 50;
+    });
+    step(function(){
+      var w=writes().slice(-2);
+      ok('edit: the retry sends the identical PATCH and lands',w.length===2&&w[0].u===w[1].u&&w[0].body===w[1].body&&pvNames('day').indexOf('Rubidia S.')>=0,w.map(function(r){return r.body;}).join(' '));
     });
   }
   window.addEventListener('load',function(){setTimeout(run,0);});
