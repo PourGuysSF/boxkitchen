@@ -18,6 +18,13 @@ api(method, table, query, data, cb)  // XMLHttpRequest to /rest/v1/<table>?<quer
 
 **This `api()` helper and the anon key are duplicated in each file — no page shares them.** The one in-house shared script is `assets/recipe-math.js`: pure costing math under a single `RecipeMath` object (no `api()`, no DOM, no table), loaded with `?v=` (every page that loads it must load the same `?v=`), checked by `scripts/check_recipe_math.py`, and changed only through `docs/recipe-costing.md`. Any other change to a shared pattern must be applied per-file, and a new page is best created by copying an existing one as a template. Note the per-page `api()` copies differ: flash/orders/counts pass the HTTP status to their callback, the others don't.
 
+**Menu Builder** (`tempest_menu_builder.html`, manager PIN, Admin tile) costs draft dishes. It
+writes only its own two tables, `menu_drafts` and `menu_draft_lines`, and hard-deletes nothing (a
+dish is Dropped, a line is hidden). It only reads the price list (`ingredient_costs`,
+`order_items`), `Recipes` and Recipe Costing's four tables, and costs through
+`assets/recipe-math.js` the way Recipe Costing does (a dish passes `depth: 1`). Guard:
+`scripts/check_menu_builder.py`. Plan: `docs/menu-builder.md`.
+
 ## Data model conventions
 
 Rows are scoped by a `location` column. The location is currently hardcoded to `Tempest` (`location=eq.Tempest`) throughout — the column exists so the same tables can serve multiple locations later.

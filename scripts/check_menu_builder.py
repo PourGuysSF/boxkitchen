@@ -2230,6 +2230,28 @@ def run_scenario(chrome, path, scen):
     return json.loads(body), None
 
 
+def tile_checks(home):
+    """Slice 6: the home page (index.html) reaches the page from one Admin tile with the lock.
+    Other tiles' places belong to other windows and are not pinned here."""
+    fails = []
+    links = re.findall(r'href="' + re.escape(PAGE) + '"', home)
+    if len(links) != 1:
+        fails.append("tile: index.html must link %s exactly once, found %d" % (PAGE, len(links)))
+        return fails
+    groups = home.split('<div class="group">')[1:]
+    mine = [g for g in groups if 'href="' + PAGE + '"' in g]
+    head = re.search(r'<div class="h">(.*?)</div>', mine[0]) if mine else None
+    a = re.search(r'<a class="([^"]*)" href="' + re.escape(PAGE) + r'">(.*?)</a>', home, re.S)
+    if not a or "tile" not in a.group(1).split() or not head or head.group(1).strip() != "Admin":
+        fails.append("tile: the link must be a tile inside the Admin group")
+    if not a or '<span class="lock" aria-label="PIN required">' not in a.group(2):
+        fails.append("tile: the tile must carry the lock (aria-label=\"PIN required\")")
+    t = re.search(r'<div class="tile-title">(.*?)</div>', a.group(2)) if a else None
+    if not t or t.group(1).strip() != "Menu Builder":
+        fails.append("tile: the tile's title must be Menu Builder")
+    return fails
+
+
 def static_checks():
     """Promises that hold for the file as written, whatever any scenario does."""
     src = open(os.path.join(ROOT, PAGE), encoding="utf-8").read()
@@ -2263,6 +2285,7 @@ def static_checks():
         fails.append("static: the page loads the xlsx library on open")
     if src.count("'vendor/xlsx.full.min.js'") != 1 or not re.search(r"var XLSX_SRC='vendor/xlsx\.full\.min\.js'", src):
         fails.append("static: XLSX_SRC must hold vendor/xlsx.full.min.js exactly once")
+    fails += tile_checks(open(os.path.join(ROOT, "index.html"), encoding="utf-8").read())
     return fails
 
 
@@ -2271,7 +2294,7 @@ def main():
     if not chrome:
         sys.exit("check_menu_builder: no Chrome found. Set CHROME=/path/to/chrome.")
     page = build_page()
-    fails, total = static_checks(), 5
+    fails, total = static_checks(), 9
     scens = os.environ['ONLY'].split(',') if os.environ.get('ONLY') else SCENARIOS
     with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, "menu_under_test.html")
