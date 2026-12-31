@@ -443,19 +443,27 @@ function load(){
    price rows ARE loaded - a line linked to one must say "price retired" - but
    are never offered in the picker. */
 var lines=[],costs=[],costById={},orderItems=[],orderById={},recipes=[],recipeById={};
+/* Slice 5: Recipe Costing's own tables, read only (never written from here). */
+var rcLinks=[],convs=[],yields=[],rconvs=[],priceMap={},rcCache={};
+var CONV_COLS='select=id,ingredient_cost_id,from_kind,from_qty,from_unit,to_qty,to_unit,estimate,note,updated_at';
+var YIELD_COLS='select=id,recipe_id,yield_qty,yield_unit,yield_estimate,portion_qty,portion_unit,updated_at';
+var RCONV_COLS='select=id,recipe_id,from_kind,from_qty,from_unit,to_qty,to_unit,estimate,note,updated_at';
+var ROW_CAP=1000;   /* PostgREST stops at 1,000 rows without a word: that many fails the group */
 var linesLoaded=false,linesError=false;
 var LINE_COLS='select=id,draft_id,position,qty,unit,ingredient_cost_id,sub_recipe_id,own_name,skip,linked_name,guess_pack_qty,guess_pack_unit,guess_pack_price,estimate_cost,note,active,created_at';
 function loadLines(gen){
   linesLoaded=false;linesError=false;
-  var left=4,bad=false,got={};
+  var left=8,bad=false,got={};
   function done(k,r){
     if(gen!==loadGen)return;
-    if(!Array.isArray(r))bad=true;else got[k]=r;
+    if(!Array.isArray(r)||r.length>=ROW_CAP)bad=true;else got[k]=r;
     if(--left)return;
     if(bad){linesError=true;renderDishLines();render();return;}
     costs=got.c;costById={};costs.forEach(function(c){costById[c.id]=c;});
     orderItems=got.o;orderById={};orderItems.forEach(function(o){orderById[o.id]=o;});
     recipes=got.r;recipeById={};recipes.forEach(function(x){recipeById[x.id]=x;});
+    rcLinks=got.k;convs=got.v;yields=got.y;rconvs=got.x;rcCache={};
+    priceMap={};costs.forEach(function(c){priceMap[c.id]=priceIn(c);});
     lines=got.l;linesLoaded=true;
     renderDishLines();render();if(ln)renderPick();
   }
@@ -465,7 +473,12 @@ function loadLines(gen){
   /* Slice 3: every recipe, active AND archived - a deleted one must be told
      apart from an archived one. A failed read fails the whole group: no line
      ever says "recipe deleted" because a read went missing. */
-  api('GET','Recipes','select=id,name,category,status&location=eq.'+LOCATION+'&order=name.asc',null,function(r){done('r',r);});
+  api('GET','Recipes','select=id,name,category,status,ingredients&location=eq.'+LOCATION+'&order=name.asc',null,function(r){done('r',r);});
+  /* Slice 5: Recipe Costing's links, conversions and yields - GET only. */
+  api('GET','recipe_lines','select=id,recipe_id,line_text,occurrence,qty,unit,ingredient_cost_id,sub_recipe_id,skip,linked_name,active&location=eq.'+LOCATION+'&active=eq.true',null,function(r){done('k',r);});
+  api('GET','ingredient_conversions',CONV_COLS+'&location=eq.'+LOCATION,null,function(r){done('v',r);});
+  api('GET','recipe_yields',YIELD_COLS+'&location=eq.'+LOCATION,null,function(r){done('y',r);});
+  api('GET','recipe_conversions',RCONV_COLS+'&location=eq.'+LOCATION,null,function(r){done('x',r);});
 }
 function landRow(row){
   for(var i=0;i<drafts.length;i++)if(drafts[i].id===row.id){drafts[i]=row;render();return;}
@@ -724,6 +737,8 @@ function priceOf(c){
   function n(v){return v==null||v===''?null:Number(v);}
   return {pack_qty:n(c.pack_qty),pack_unit:c.pack_unit,pack_price:n(c.pack_price)};
 }
+/* one price row as recipeCost() takes it - copied from Recipe Costing */
+function priceIn(c){var p=priceOf(c);p.active=c.active!==false;p.name=nameOf(c);return p;}
 function isPriced(c){return !!c&&RecipeMath.lineCost(1,c.pack_unit||'each',priceOf(c)).reason!=='no price yet';}
 function normName(x){return String(x||'').toLowerCase().replace(/\s+/g,' ').trim();}
 function fmtAmount(a){return String(+Number(a).toFixed(3));}   // display only
@@ -752,6 +767,42 @@ function recipeSub(r){return 'House recipe'+(r&&r.category?' · '+r.category:'')
 /* What a line is, in one place: the dish screen, the total and the tests read
    this. The guards are decided here, never by the math. No conversion is ever
    passed, and nothing is costed by arithmetic of the page's own. */
+/* ---- Slice 5: Recipe Costing, read only. Copied from tempest_recipe_costing.html. */
+function convFor(costId,unit){
+  var kind=RecipeMath.measureOf(unit);if(!kind||costId==null)return null;
+  for(var i=0;i<convs.length;i++)if(Number(convs[i].ingredient_cost_id)===Number(costId)&&convs[i].from_kind===kind)return convs[i];
+  return null;
+}
+function rconvFor(recipeId,unit){
+  var kind=RecipeMath.measureOf(unit),hit=null;if(!kind)return null;
+  rconvs.forEach(function(c){if(Number(c.recipe_id)===Number(recipeId)&&c.from_kind===kind)hit=c;});
+  return hit;
+}
+function convValues(v){
+  if(!v)return null;
+  return {from_kind:v.from_kind,from_qty:Number(v.from_qty),from_unit:v.from_unit,to_qty:Number(v.to_qty),to_unit:v.to_unit,estimate:!!v.estimate};
+}
+function convText(v){return fmtAmount(v.from_qty)+' '+v.from_unit+' = '+fmtAmount(v.to_qty)+' '+v.to_unit;}
+function rconvText(v){return fmtAmount(v.to_qty)+' '+RecipeMath.normaliseUnit(v.to_unit)+' = '+fmtAmount(v.from_qty)+' '+RecipeMath.normaliseUnit(v.from_unit);}
+function yieldFor(id){for(var i=0;i<yields.length;i++)if(Number(yields[i].recipe_id)===Number(id))return yields[i];return null;}
+/* A dish sits one level above its recipes: depth 1 (contract item 5).
+   Cached by recipe id; the cache is emptied every time loadLines() lands. */
+function rcOf(rec){
+  var id=Number(rec.id);
+  if(!rcCache[id])rcCache[id]=RecipeMath.recipeCost({recipeId:id,text:rec.ingredients,links:rcLinks,prices:priceMap,
+    conversions:convs,yield:yieldFor(id),recipeConversions:rconvs,recipes:recipeById,yields:yields,depth:1});
+  return rcCache[id];
+}
+/* Why Recipe Costing's number is not used (ruling 5), without the prefix. */
+function rcWhyOf(rec,r,lc){
+  var ing=r.lines.filter(function(x){return !x.header;});
+  if(!ing.some(function(x){return !!x.link;}))return 'not started';
+  if(!r.complete)return 'not complete ('+r.notCosted+' of '+ing.length+' line'+(ing.length===1?'':'s')+' not costed)';
+  if(!r.asPrice)return 'no Makes yet';
+  if(lc.reason==='needs a conversion')return 'needs a conversion — '+rec.name+' is made by the '+r.yieldUnit;
+  if(lc.reason==='conversion no longer matches')return 'conversion no longer matches — was '+lc.was+', now '+lc.now;
+  return lc.reason;
+}
 function lineState(line){
   var k=kindOf(line),res;
   if(k==='skip')return {kind:'skip',line:line};
@@ -765,13 +816,28 @@ function lineState(line){
     var r=recipeById[line.sub_recipe_id];
     if(!r)return {kind:'recipe deleted',line:line};
     if(normName(line.linked_name)!==normName(r.name))return {kind:'recipe renamed',line:line,recipe:r,was:line.linked_name,now:r.name};
-    if(line.estimate_cost==null)return {kind:'no estimate yet',line:line,recipe:r};
-    return {kind:'costed',line:line,recipe:r,res:{cost:Number(line.estimate_cost),reason:null,soft:['your estimate']}};
+    var rr=rcOf(r),lc={cost:null,reason:null,soft:[]},rcv=null;
+    if(rr.complete&&rr.asPrice){
+      rcv=rconvFor(r.id,line.unit);
+      lc=RecipeMath.lineCost(line.qty==null?null:Number(line.qty),line.unit,rr.asPrice,convValues(rcv));
+      if(lc.cost!=null){
+        var soft=rr.soft.length>0||lc.soft.length>0;
+        return {kind:'costed',line:line,recipe:r,rc:true,rcSoft:soft,
+          rconv:rcv&&RecipeMath.convert(1,line.unit,rr.yieldUnit)===null?rcv:null,
+          res:{cost:lc.cost,reason:null,soft:soft?['Recipe Costing estimate']:[]}};
+      }
+    }
+    var why=rcWhyOf(r,rr,lc);
+    if(line.estimate_cost==null)return {kind:'no estimate yet',line:line,recipe:r,rcWhy:why};
+    return {kind:'costed',line:line,recipe:r,rcWhy:why,res:{cost:Number(line.estimate_cost),reason:null,soft:['your estimate']}};
   }
   var c=costById[line.ingredient_cost_id];
   if(!c||c.active===false)return {kind:'price retired',line:line,cost:c};
   if(normName(line.linked_name)!==normName(nameOf(c)))return {kind:'renamed',line:line,cost:c,was:line.linked_name,now:nameOf(c)};
-  res=RecipeMath.lineCost(line.qty==null?null:Number(line.qty),line.unit,priceOf(c),null);
+  var cv=convFor(c.id,line.unit);
+  res=RecipeMath.lineCost(line.qty==null?null:Number(line.qty),line.unit,priceOf(c),convValues(cv));
+  /* costed THROUGH the conversion only when the units don't meet on their own */
+  res.via=cv&&!res.reason&&RecipeMath.convert(1,line.unit,c.pack_unit)===null?cv:null;
   return {kind:res.reason?res.reason:'costed',line:line,cost:c,res:res};
 }
 /* The running total. Unrounded throughout; nothing is rounded before it is
@@ -779,7 +845,7 @@ function lineState(line){
    are costed (soft), named on the total, and never make it "at least". */
 function dishTotal(draft,ls){
   var plates=Number(draft&&draft.makes_plates)||1;
-  var out={batch:0,perPlate:0,plates:plates,lines:ls.length,costed:0,skipped:0,notCosted:[],soft:{guesses:[],estimates:[]}};
+  var out={batch:0,perPlate:0,plates:plates,lines:ls.length,costed:0,skipped:0,notCosted:[],soft:{guesses:[],estimates:[]},softRc:{convs:[],rcs:[]}};
   ls.forEach(function(l){
     var s=lineState(l);
     if(s.kind==='costed'){
@@ -787,6 +853,8 @@ function dishTotal(draft,ls){
       var soft=s.res.soft||[];
       if(soft.indexOf('guessed price')>-1)out.soft.guesses.push(lineName(l));
       if(soft.indexOf('your estimate')>-1)out.soft.estimates.push(lineName(l));
+      if(soft.indexOf('estimated conversion')>-1)out.softRc.convs.push(lineName(l));
+      if(soft.indexOf('Recipe Costing estimate')>-1)out.softRc.rcs.push(lineName(l));
     }
     else if(s.kind==='skip')out.skipped++;
     else out.notCosted.push(s);
@@ -882,6 +950,7 @@ function whyWords(s){
     case 'recipe deleted':return 'recipe deleted — relink';
     case 'recipe renamed':return 'recipe renamed — linked as '+s.was+', now '+s.now+' — check';
     case 'no estimate yet':return 'no estimate yet';
+    case 'conversion no longer matches':return 'conversion no longer matches — was '+s.res.was+', now '+s.res.now;
     default:return s.kind;
   }
 }
@@ -891,29 +960,62 @@ function whyHtml(s){
   if(s.kind==='no price yet')return '<span class="mb-why">no price yet · <a href="tempest_costing.html" onclick="event.stopPropagation()">Price →</a></span>';
   return '<span class="mb-why">'+esc(whyWords(s))+'</span>';
 }
+/* Slice 5 (rulings 6-7): the words, one place each. The dish row, paper and
+   the Excel file all read these. */
+/* The parts of a line's small line after its kind, plain text, no note. */
+function detailParts(l,s,k){
+  var p=[];
+  if(k==='price'&&s.cost){
+    p.push(vendorOf(s.cost));
+    if(s.res&&s.res.via)p.push('via '+convText(s.res.via)+' as bought'+(s.res.via.estimate?' · estimate':''));
+  }
+  if(k==='guess'&&hasGuess(l))p.push('guessed '+fmtMoney(Number(l.guess_pack_price))+' for '+fmtAmount(l.guess_pack_qty)+' '+l.guess_pack_unit);
+  if(k==='recipe'&&s.kind!=='recipe deleted'){
+    if(s.recipe&&s.recipe.status==='archived')p.push('archived');
+    if(s.rc){
+      if(s.rconv)p.push('via '+rconvText(s.rconv)+' as made'+(s.rconv.estimate?' · estimate':''));
+      if(l.estimate_cost!=null)p.push('your estimate was '+fmtMoney(Number(l.estimate_cost)));
+    }
+    else if(s.rcWhy)p.push('Recipe Costing: '+s.rcWhy);
+  }
+  return p;
+}
+/* The mark after a costed line's name: {w: words, hl: on the highlighter}. */
+function markOf(s,k){
+  if(s.kind!=='costed')return null;
+  if(k==='guess')return {w:'GUESS',hl:true};
+  if(k==='recipe')return s.rc?(s.rcSoft?{w:'Recipe Costing estimate',hl:true}:{w:'Recipe Costing',hl:false}):{w:'your estimate',hl:true};
+  if(s.res&&s.res.soft&&s.res.soft.indexOf('estimated conversion')>-1)return {w:'estimated conversion',hl:true};
+  return null;
+}
+/* The soft numbers a total names, in order: guesses, typed estimates,
+   estimated conversions, Recipe Costing estimates. */
+function softKinds(t){
+  return [[t.soft.guesses,'guess','guesses'],[t.soft.estimates,'estimate','estimates'],
+          [t.softRc.convs,'estimated conversion','estimated conversions'],[t.softRc.rcs,'Recipe Costing estimate','Recipe Costing estimates']]
+    .filter(function(x){return x[0].length;});
+}
+function softCounts(t){return softKinds(t).map(function(x){return x[0].length+' '+(x[0].length===1?x[1]:x[2]);}).join(', ');}
+function softNames(t){return softKinds(t).map(function(x){return (x[0].length===1?x[1]:x[2])+': '+x[0].join(', ');}).join(' · ');}
 function lineRow(l){
   var s=lineState(l),k=kindOf(l),amt=amountText(l);
-  var sub=[];
-  if(k==='price'&&s.cost)sub.push(esc(vendorOf(s.cost)));
-  if(k==='guess'&&hasGuess(l))sub.push(esc('guessed '+fmtMoney(Number(l.guess_pack_price))+' for '+fmtAmount(l.guess_pack_qty)+' '+l.guess_pack_unit));
-  if(k==='recipe'&&s.kind!=='recipe deleted')sub.push('house recipe'+((s.recipe&&s.recipe.status==='archived')?' · archived':''));
-  if(l.note)sub.push(esc(l.note));
+  var sub=detailParts(l,s,k);
+  if(k==='recipe'&&s.kind!=='recipe deleted')sub.unshift('house recipe');
+  if(l.note)sub.push(l.note);
+  sub=sub.map(esc);
   var name=esc((amt?amt+' ':'')+lineName(l));
   var tail=s.kind==='costed'?'<div class="mb-line-cost">'+esc(fmtMoney(s.res.cost))+'</div>':'';
-  var why;
+  var why,mk=markOf(s,k);
   if(s.kind!=='costed')why=' · '+whyHtml(s);
   else if(k==='guess')why=' · <span class="mb-why">GUESS</span>';
-  else if(k==='recipe')why=' · <span class="mb-why">your estimate</span>';
+  else if(mk)why=' · '+(mk.hl?'<span class="mb-why">'+esc(mk.w)+'</span>':esc(mk.w));
   else why='';
   return '<div class="mb-line" role="button" tabindex="0" data-id="'+esc(l.id)+'" onclick="lineTap(this)">'+
     '<div class="mb-line-main"><div class="mb-line-n">'+name+why+'</div>'+(sub.length?'<div class="mb-line-s">'+sub.join(' · ')+'</div>':'')+'</div>'+tail+'</div>';
 }
-function softHtml(soft){
-  var g=soft.guesses,e=soft.estimates;
-  if(!g.length&&!e.length)return '';
-  var parts=[];if(g.length)parts.push(plural(g.length,'guess').replace(/guesss$/,'guesses'));if(e.length)parts.push(plural(e.length,'estimate'));
-  var names=[];if(g.length)names.push((g.length===1?'guess: ':'guesses: ')+g.join(', '));if(e.length)names.push((e.length===1?'estimate: ':'estimates: ')+e.join(', '));
-  return '<div class="mb-total-row">includes '+esc(parts.join(', '))+'</div><div class="mb-total-row mb-line-s">'+esc(names.join(' · '))+'</div>';
+function softHtml(t){
+  if(!softKinds(t).length)return '';
+  return '<div class="mb-total-row">includes '+esc(softCounts(t))+'</div><div class="mb-total-row mb-line-s">'+esc(softNames(t))+'</div>';
 }
 function verdictHtml(w){return '<b class="mb-verdict">'+esc(w)+'</b>';}
 function notCostedText(t){return plural(t.notCosted.length,'line')+' not costed';}
@@ -939,7 +1041,7 @@ function totalHtml(t,v,unsaved){
     h+='<div class="mb-total-row mb-suggest">'+(j.suggest?(/^no price/.test(j.suggest)?'':'Suggested ')+esc(j.suggest):'fix the target to see the suggested price')+'</div>';
   }
   t.notCosted.forEach(function(s){h+='<div class="mb-total-row">'+esc(lineName(s.line))+' · '+whyHtml(s)+'</div>';});
-  h+=softHtml(t.soft);
+  h+=softHtml(t);
   if(t.skipped)h+='<div class="mb-total-row">'+t.skipped+' skipped on purpose</div>';
   return h+tail;
 }
@@ -963,9 +1065,7 @@ function dishNumbersHtml(d){
   var l3=[];
   if(d.menu_price==null&&j.suggest)l3.push((/^no price/.test(j.suggest)?'':'suggested ')+j.suggest);
   if(t.atLeast)l3.push(notCostedText(t));
-  var g=t.soft.guesses.length,e=t.soft.estimates.length,inc=[];
-  if(g)inc.push(g+(g===1?' guess':' guesses'));if(e)inc.push(plural(e,'estimate'));
-  if(inc.length)l3.push('includes '+inc.join(', '));
+  if(softKinds(t).length)l3.push('includes '+softCounts(t));
   return {line2:l2,line3:l3.join(' · ')};
 }
 function renderDishLines(){
@@ -1025,23 +1125,19 @@ function menuBook(){
       verdict=j.verdict?j.verdict:price==null?'no menu price yet':t.atLeast?'not judged yet':null;
       sug=j.suggest||null;
     }
-    var g=t.soft.guesses.length,e=t.soft.estimates.length,inc=[];
-    if(g)inc.push(g+(g===1?' guess':' guesses'));if(e)inc.push(plural(e,'estimate'));
+    var inc=softCounts(t);
     var r=A.length;
     if(price!=null)aMoney.push([r,3]);if(plate!=null)aMoney.push([r,6],[r,7]);if(pct!=null)aPct.push([r,8]);
     A.push([String(d.name),STATUS_WORD[d.status]||d.status,Number(d.makes_plates)||1,price!=null?moneyNum(price):null,
       targetText(Number(d.target_low),Number(d.target_high)),costIs,plate,batch,pct,verdict,sug,
-      t.lines,t.notCosted.length,inc.length?inc.join(', '):null,d.notes?String(d.notes):null]);
+      t.lines,t.notCosted.length,inc||null,d.notes?String(d.notes):null]);
     ls.forEach(function(l,i){
-      var s=lineState(l),k=kindOf(l),det=null;
-      if(k==='price'&&s.cost)det=vendorOf(s.cost);
-      else if(k==='guess'&&hasGuess(l))det='guessed '+fmtMoney(Number(l.guess_pack_price))+' for '+fmtAmount(l.guess_pack_qty)+' '+l.guess_pack_unit;
-      else if(k==='recipe'&&s.recipe&&s.recipe.status==='archived')det='archived';
+      var s=lineState(l),k=kindOf(l),det=detailParts(l,s,k).join(' · ')||null,mk=markOf(s,k);
       var costed=s.kind==='costed',rb=B.length;
       if(costed)bMoney.push([rb,7]);
       B.push([String(d.name),i+1,l.qty!=null?Number(l.qty):null,l.unit?String(l.unit):null,lineName(l),
         {skip:'skipped',recipe:'house recipe',price:'price list',guess:'guess'}[k],det,
-        costed?moneyNum(s.res.cost):null,costed?(k==='guess'?'GUESS':k==='recipe'?'your estimate':null):null,
+        costed?moneyNum(s.res.cost):null,costed?(k==='guess'?'GUESS':mk?mk.w:null):null,
         costed?null:whyWords(s),l.note?String(l.note):null]);
     });
   });
