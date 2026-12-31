@@ -7,10 +7,12 @@ lines from the price list) and was **phone-checked 2026-11-23: no box zoomed**. 
 zoomed**. **Slice 4 shipped** (#210, `18b2110`, 2026-12-29, the numbers) and was **checked 2026-12-29**
 (iPhone screen, Mac print preview). **Slice 4b shipped** (#212, `7c9f38c`, 2026-12-30, Download for
 Excel) and was **checked 2026-12-30** (opened in Numbers and Google Sheets, numbers matched). **Slice 5
-built** 2026-12-30 on branch `menu-builder-slice5` (costs from Recipe Costing — see "Slice 5 — as
-built"). The page loads `recipe-math.js?v=6`, main's number (Recipe Costing Slice 6, #209); it always
-follows main's. **Next: Slice 5 merged and checked, then Slice 6 (and 5b when Recipe Costing can open
-at one ingredient).**
+shipped** (#214, `2653f82`, 2026-12-30, costs from Recipe Costing) and was **iPhone-checked
+2026-12-30** (Squash grill cheese unchanged, its Squash Aioli line *your estimate · Recipe Costing:
+not started*). **Slice 6 built** on branch `menu-builder-slice6` (the home-page tile — see "Slice 6
+— as built"). The page loads `recipe-math.js?v=6`, main's number (Recipe Costing Slice 6, #209); it always
+follows main's. **Next: Slice 6 merged and checked; then Slice 5b when Recipe Costing can open at one
+ingredient.**
 Recipe Costing's Slice 3 (`lineCost()`) merged as #187. Every row of "Decisions" is Stephen's; the
 design choices made without asking are under "Decided in planning, not asked" so they can be
 overruled. Worktree `~/Developer/boxkitchen-menu`; each slice gets its own branch from `origin/main`.
@@ -103,9 +105,8 @@ recipe line.
 - **Lines stay in the order they were added.** No drag-to-reorder in v1.
 - **The menu view sorts Ready, then Testing, then Idea**, by name within each. **Show dropped
   (N)** reveals the hidden ones, each with **Restore**.
-- **The tile goes in the Admin group**, beside Recipe Costing, Inventory and Flash — the other
-  manager-only pages with money on them. Settled at the last slice, because Kits and Schedule add
-  tiles too.
+- **The tile** (Stephen, 2026-12-30): Admin group, paired with Recipe Costing on one row;
+  Inventory Guide full width above it, Flash Reports full width below. No status line.
 - **Page name `tempest_menu_builder.html`; tables `menu_drafts` and `menu_draft_lines`;
   `BUILD_PLAN.md` item B7.**
 
@@ -763,8 +764,9 @@ to Recipe Costing's tables.
   line *your estimate · Recipe Costing: not started*; an in-memory *1 cup White sugar* $0.56 *via 1
   cup = 0.44 lb as bought*; an in-memory *2 oz Bacon Shallot Gastrique* *no estimate yet · Recipe
   Costing: not complete (3 of 8 lines not costed)*.
-- **Not yet proved:** Stephen's iPhone check after the merge (Step 7 of the ticket). The real-cost
-  path on live waits for a recipe to be complete there.
+- **Proved after the merge** (#214, `2653f82`), 2026-12-30: Stephen's iPhone check: Squash grill
+  cheese unchanged, its Squash Aioli line on his estimate, saying *Recipe Costing: not started*. The
+  real-cost path on live waits for a recipe to be complete there.
 
 ### Slice 5b — Add a conversion, from the line *(Stephen, 2026-12-30)*
 
@@ -779,6 +781,27 @@ ingredient and measure; waits on Recipe Costing opening at one ingredient from a
   tables).
 
 **Done when:** Stephen reaches Menu Builder from its tile on his iPhone and builds a real draft.
+
+### Slice 6 — as built (2026-12-30, branch `menu-builder-slice6`)
+
+- **`index.html`** (markup only): Inventory Guide's tile became `tile wide`; a new locked
+  **Menu Builder** tile (*Draft dishes & what they'd cost*, no status line) sits after Recipe
+  Costing, so the Admin group reads Inventory Guide (full) · Recipe Costing + Menu Builder ·
+  Flash Reports (full). No CSS, script or `?v=` change.
+- **`BUILD_PLAN.md`**: B7 after B6 (B4 untouched for #211). **`CLAUDE.md`**: a Menu Builder
+  paragraph at the end of Architecture (the lines #211 inserts at untouched).
+- **`assets/kitchen.css`**, comments only: *menu builder* added to ten `used by:` lines (lines
+  107, 175 as an exception, 194 `.intro`, 278, 295 `.lock-tag`, 365 `.nb-label`, 752, 760, 787,
+  808). The planner's guesses at 214 and the orders retire/restore section (709) were checked and
+  are not used by the page.
+- **`scripts/check_menu_builder.py`**: `tile_checks()` reads `index.html`: one link to the page, a
+  `tile` in the Admin group, the lock with `aria-label="PIN required"`, title *Menu Builder*.
+  **`menu-builder-guard.yml`** watches `index.html` too.
+- **Proved:** screenshots at 390 px (paired row) and 320 px (one per row); five deliberate breaks
+  (tile removed, lock removed, moved to Recipes & Reference, a second link, title changed) all
+  caught; guards clean (menu builder 911 assertions, 44 scenarios, 51 breaks; recipe math; styling,
+  register still 75); `git merge-tree` with #211's branch: no conflict.
+- **Not yet proved:** Stephen's iPhone check after the merge.
 
 ---
 
