@@ -1,0 +1,25 @@
+# The schedule page writes the live crew's boxes, people and standing notes,
+# and none of that can be tested against the live database.
+# check_schedule.py drives the real page in headless Chrome against a stubbed
+# XMLHttpRequest, so it can run here.
+name: schedule guard
+
+on:
+  pull_request:
+    paths: ['tempest_schedule.html', 'assets/**', 'vendor/**', 'scripts/check_schedule.py']
+  push:
+    branches: [main]
+    paths: ['tempest_schedule.html', 'assets/**', 'vendor/**', 'scripts/check_schedule.py']
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+        with:
+          chrome-version: stable
+      - run: python3 scripts/check_schedule.py
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}

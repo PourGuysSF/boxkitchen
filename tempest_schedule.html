@@ -82,6 +82,35 @@
 /* Slice 4: the paper copy. A print-only sheet, filled by render() in staff form. */
 .sched-print{display:none}
 .sched-printwrap{padding:14px 18px 0}
+/* Slice 5: People & notes, its own screen (manager). body.sched-editing swaps the week out for it. */
+.sched-people{display:none;padding-bottom:90px}
+body.sched-editing .sched-people{display:block}
+body.sched-editing .sched-week-bar,body.sched-editing .view-toggle,body.sched-editing #dayStrip,body.sched-editing #mgrCount,body.sched-editing #copyWrap,body.sched-editing #appBody,body.sched-editing .sched-printwrap,body.sched-editing #updatedLine{display:none !important}
+.sched-printwrap #peopleBtn{margin-left:8px}
+.sched-pv-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px}
+.sched-pv-title{font-family:var(--font-cond);font-size:1.15rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin:0}
+.sched-pv-err{margin:0 18px 10px}
+.sched-pv-row{display:flex;align-items:center;gap:10px;min-height:52px;padding:4px 18px;border-bottom:1px solid var(--hair);background:var(--paper)}
+.sched-pv-row .drag-handle{flex-shrink:0;margin-left:-6px}
+.sched-pv-name{flex:1;min-width:0;font-weight:500}
+.sched-pv-sub{color:var(--grey);font-weight:400}
+.sched-pv-row .mgr-edit-btn,.sched-pv-row .mgr-retire-btn{min-height:44px;flex-shrink:0}
+.sched-pv-row .mgr-edit-btn:disabled{border-color:var(--edge);color:var(--faint);cursor:default}
+.sched-pv-none{padding:12px 18px;color:var(--grey);border-bottom:1px solid var(--hair)}
+.sched-pv-add{margin:10px 18px 18px}
+.sched-pv-add:disabled,#pvDone:disabled{border-color:var(--edge);color:var(--faint);cursor:default}
+/* kitchen.css scopes the drag states to .task / .staff-chip; the same look for these rows */
+.sched-pv-row.sortable-ghost{background:var(--press);outline:1px dashed var(--dash);outline-offset:-1px}
+.sched-pv-row.sortable-chosen{background:var(--press);box-shadow:inset 0 0 0 1px var(--ink)}
+.sched-pv-row.sortable-drag{background:var(--paper);box-shadow:0 6px 20px rgba(0,0,0,0.18)}
+/* The person box (Slice 5). 16px or iOS zooms: qualified, as above (#135). */
+.modal input[type="text"].sched-person-input,.sched-person-input{font-size:16px}
+.sched-hint{margin:6px 0 14px;font-size:0.85rem;color:var(--grey)}
+.sched-pv-info{margin-bottom:10px;color:var(--ink);font-weight:500}
+.sched-pv-info:empty{display:none}
+.modal .mgr-retire-btn{margin-bottom:14px}
+.mgr-retire-btn:disabled{border-color:var(--edge);color:var(--faint);cursor:default}
+.modal input[type="text"].sched-standing-input,.sched-standing-input{font-size:16px}
 .sched-err button{margin-top:14px;min-height:44px;padding:8px 18px;background:var(--paper);border:1px solid var(--ink);border-radius:6px;font-family:var(--font-cond);font-weight:600;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
 @media print{
   @page{size:letter landscape;margin:10mm}
@@ -131,7 +160,8 @@
 <div class="sched-mgrcount" id="mgrCount" style="display:none"></div>
 <div class="sched-copywrap" id="copyWrap" style="display:none"></div>
 <div id="appBody"><div class="loading"><div class="spinner"></div><p>Loading the schedule…</p></div></div>
-<div class="sched-printwrap"><button type="button" class="sched-copybtn" id="printBtn" onclick="window.print()">Print week</button></div>
+<div id="peopleView" class="sched-people"></div>
+<div class="sched-printwrap"><button type="button" class="sched-copybtn" id="printBtn" onclick="window.print()">Print week</button><span id="peopleSlot"></span></div>
 <div class="sched-updated" id="updatedLine"></div>
 <div class="sched-print" id="printSheet"></div>
 
@@ -183,6 +213,54 @@
   </div>
 </div>
 
+<!-- A person: add, edit, retire (manager, Slice 5) -->
+<div class="modal-bg" id="personModal">
+  <div class="modal">
+    <h3 id="personTitle"></h3>
+    <div id="personForm">
+      <label for="personName">Name</label>
+      <input type="text" id="personName" class="sched-person-input" maxlength="30" autocomplete="off" autocapitalize="words">
+      <div class="sched-hint">As it goes on the wall, e.g. Maria G. No phone numbers.</div>
+      <div class="sched-picks" id="personCrew">
+        <button type="button" class="sched-pick" data-crew="day" aria-pressed="false" onclick="pickCrew('day')">Day crew</button>
+        <button type="button" class="sched-pick" data-crew="night" aria-pressed="false" onclick="pickCrew('night')">Night crew</button>
+      </div>
+      <button type="button" class="mgr-retire-btn" id="personRetire" onclick="askRetire()">Retire</button>
+    </div>
+    <div id="personConfirm">
+      <div class="sched-copyinfo" id="retireInfo"></div>
+      <div class="sched-copysub" id="retireBoxes"></div>
+    </div>
+    <div class="sched-pv-info" id="personInfo"></div>
+    <div class="modal-err" id="personErr"></div>
+    <div class="modal-btns">
+      <button type="button" class="modal-btn cancel" id="personCancel" onclick="closePerson()">Cancel</button>
+      <button type="button" class="modal-btn save" id="personSave" onclick="savePerson()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- A standing note: add, edit, remove (manager, Slice 5) -->
+<div class="modal-bg" id="standingModal">
+  <div class="modal">
+    <h3 id="standingTitle"></h3>
+    <div id="standingForm">
+      <label for="standingLabel">Words</label>
+      <input type="text" id="standingLabel" class="sched-standing-input" maxlength="40" autocomplete="off">
+      <label>Days</label>
+      <div class="sched-picks" id="standingDays"></div>
+      <button type="button" class="mgr-retire-btn" id="standingRemove" onclick="askRemove()">Remove</button>
+    </div>
+    <div class="sched-copyinfo" id="standingConfirm"></div>
+    <div class="sched-pv-info" id="standingInfo"></div>
+    <div class="modal-err" id="standingErr"></div>
+    <div class="modal-btns">
+      <button type="button" class="modal-btn cancel" id="standingCancel" onclick="closeStanding()">Cancel</button>
+      <button type="button" class="modal-btn save" id="standingSave" onclick="saveStanding()">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- Manager PIN modal -->
 <div class="modal-bg" id="pinModal">
   <div class="modal">
@@ -198,6 +276,7 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<script src="vendor/sortablejs-1.15.7.min.js"></script>
 <script>
 var SB='https://sxppuyarecqkgkrsrefc.supabase.co',SK='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN4cHB1eWFyZWNxa2drcnNyZWZjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzczOTA4MzAsImV4cCI6MjA5Mjk2NjgzMH0.GM8OfcR68_JjdPeQ3k7j6L3ulJFaeS1xnSLBcdtYXtU';
 var MANAGER_PIN = '4316';
@@ -212,6 +291,10 @@ var pick=null,notePick=null,quick={},quickSeq=0;
 var QUICK_MAX=8;
 /* Slice 3: copy last week. loadedKey = the week whose load succeeded (null while loading or after a failure). */
 var loadedKey=null,copyPick=null;
+/* Slice 5: the People & notes screen. pvLocked = a failed save whose re-read also failed. */
+var pv=null,sn=null;   // the person box, the note box
+var peopleView=false,pvBusy=false,pvLocked=false,pvSorts=[],pvErrMsg='';
+var PEOPLE_Q='select=id,name,crew,sort_order,active&location=eq.Tempest&order=crew.asc,sort_order.asc,id.asc';
 var QUICK_DEFAULT={
   day:['9am-3pm','10am-5pm','10am-3pm','10am-4pm','9am-2pm','9:30am-3pm','9:30am-2pm'],
   night:['4pm-CL','6pm-CL','5pm-CL','10am-4pm','4:30pm-CL','4pm-10']
@@ -298,18 +381,18 @@ function loadWeek(opt){
     document.getElementById('appBody').innerHTML='<div class="sched-err">Couldn’t load the schedule. Check the wifi.<br><button type="button" onclick="loadWeek()">Try again</button></div>';
     document.getElementById('updatedLine').textContent='';
     loadedKey=null;hideMgrBar();}
-  api('GET','schedule_people','select=id,name,crew,sort_order,active&location=eq.Tempest&order=crew.asc,sort_order.asc,id.asc',null,function(pr,s){
+  api('GET','schedule_people',PEOPLE_Q,null,function(pr,s){
     if(seq!==loadSeq)return;
     if(!Array.isArray(pr)){fail();return;}
     var ids=pr.map(function(p){return p.id;}),got={},need=3;
     function done(){
       if(failed||seq!==loadSeq)return;
       if(--need)return;
-      people=pr;shifts={};dayNotes={};updatedMax=null;
+      people=pr;sortPeople();shifts={};dayNotes={};updatedMax=null;
       got.shifts.forEach(function(r){shifts[r.person_id+'|'+r.work_date]=r;bump(r.updated_at);});
       got.notes.forEach(function(r){dayNotes[r.note_date]=r.note||'';bump(r.updated_at);});
       standing=got.standing;
-      loadedKey=first;
+      loadedKey=first;pvLocked=false;pvErrMsg='';
       render();
     }
     function take(name){return function(r){if(seq!==loadSeq)return;if(!Array.isArray(r)){fail();return;}got[name]=r;done();};}
@@ -351,6 +434,7 @@ function render(){
   paintPrint(day,night);
   paintCount();
   paintCopyBtn();
+  paintPeopleBtn();
   if(mgr)ensureQuick();
 }
 
@@ -627,6 +711,7 @@ function writeNote(t){
 function hideMgrBar(){
   var c=document.getElementById('mgrCount');c.style.display='none';c.textContent='';
   var w=document.getElementById('copyWrap');w.style.display='none';w.innerHTML='';
+  document.getElementById('peopleSlot').innerHTML='';
 }
 function shortWeek(s){return weekLabel(s).replace(/, \d{4}$/,'');}
 function canCopy(){
@@ -727,6 +812,383 @@ function doCopy(){
   });
 }
 
+/* ── MANAGER: PEOPLE & NOTES (Slice 5) ───────────────────────────────────
+   Its own screen. People are never deleted (Retire = active false) and
+   notes are never deleted (Remove = active false). A drag saves on release. */
+var GRIP='<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="14" r="1.4"/><circle cx="8" cy="14" r="1.4"/></svg>';
+function paintPeopleBtn(){
+  var slot=document.getElementById('peopleSlot');
+  slot.innerHTML=mgr&&loadedKey&&loadedKey===keyOf(weekStart)?'<button type="button" class="sched-copybtn" id="peopleBtn" onclick="openPeople()">People &amp; notes</button>':'';
+}
+function openPeople(){
+  if(!mgr||!loadedKey||loadedKey!==keyOf(weekStart))return;
+  peopleView=true;
+  document.body.classList.add('sched-editing');
+  paintPeople();
+  window.scrollTo(0,0);
+}
+function closePeople(){
+  if(!peopleView||pvSaving())return;
+  closePerson();closeStanding();
+  destroyPvSorts();
+  document.body.classList.remove('sched-editing');
+  peopleView=false;
+  document.getElementById('peopleView').innerHTML='';
+  render();
+  loadWeek({quiet:true});
+}
+function sortPeople(){people.sort(function(a,b){return (a.crew<b.crew?-1:a.crew>b.crew?1:0)||a.sort_order-b.sort_order||a.id-b.id;});}
+function sortStanding(){standing.sort(function(a,b){return a.sort_order-b.sort_order||a.id-b.id;});}
+function dayWords(wd){
+  var d=(wd||[]).slice().sort(function(a,b){return a-b;});
+  return d.length===7?'Every day':d.map(function(i){return DAY_SHORT[i];}).join(' ');
+}
+function crewWord(c){return c==='day'?'Day':'Night';}
+function paintPeople(){
+  if(!peopleView)return;
+  destroyPvSorts();
+  var h='<div class="sched-pv-head"><h2 class="sched-pv-title">People &amp; notes</h2><button type="button" class="sched-copybtn" id="pvDone" onclick="closePeople()">Done</button></div>';
+  h+='<div class="modal-err sched-pv-err'+(pvErrMsg?' show':'')+'" id="pvErr">'+esc(pvErrMsg)+'</div>';
+  ['day','night'].forEach(function(c){
+    h+='<div class="cat-header"><div class="cat-label">'+(c==='day'?'DAY CREW':'NIGHT CREW')+'</div></div><div class="sched-pv-list" data-crew="'+c+'">';
+    people.forEach(function(p){
+      if(p.crew!==c||!p.active)return;
+      h+='<div class="sched-pv-row" data-id="'+p.id+'"><div class="drag-handle" aria-label="Drag to reorder">'+GRIP+'</div><div class="sched-pv-name">'+esc(p.name)+'</div>'
+        +'<button type="button" class="mgr-edit-btn" aria-label="Edit '+esc(p.name)+'" onclick="openPerson(\'edit\',\''+c+'\','+p.id+')">Edit</button></div>';
+    });
+    h+='</div><button type="button" class="sched-copybtn sched-pv-add" onclick="openPerson(\'add\',\''+c+'\')">+ Add to '+c+' crew</button>';
+  });
+  var left=people.filter(function(p){return !p.active;});
+  h+='<div class="cat-header"><div class="cat-label">LEFT</div></div>';
+  if(!left.length)h+='<div class="sched-pv-none">No one has left.</div>';
+  left.forEach(function(p){
+    h+='<div class="sched-pv-row sched-pv-lrow" data-id="'+p.id+'"><div class="sched-pv-name">'+esc(p.name)+' <span class="sched-pv-sub">· '+crewWord(p.crew)+'</span></div>'
+      +'<button type="button" class="mgr-edit-btn" aria-label="Bring back '+esc(p.name)+'" onclick="bringBack('+p.id+')">Bring back</button></div>';
+  });
+  h+='<div class="cat-header"><div class="cat-label">STANDING NOTES</div></div>';
+  standing.forEach(function(n){
+    h+='<div class="sched-pv-row sched-pv-nrow" data-id="'+n.id+'"><div class="sched-pv-name">'+esc(n.label)+' <span class="sched-pv-sub">· '+dayWords(n.weekdays)+'</span></div>'
+      +'<button type="button" class="mgr-edit-btn" aria-label="Edit '+esc(n.label)+'" onclick="openStanding(\'edit\','+n.id+')">Edit</button></div>';
+  });
+  h+='<button type="button" class="sched-copybtn sched-pv-add" onclick="openStanding(\'add\')">+ Add a standing note</button>';
+  document.getElementById('peopleView').innerHTML=h;
+  initPvSorts();
+  lockPv();
+}
+/* While a save runs: every list and button off. Locked (the re-read failed too): all but Done. */
+function lockPv(){
+  var off=pvBusy||pvLocked;
+  pvSorts.forEach(function(x){try{x.option('disabled',off);}catch(e){}});
+  all('#peopleView button').forEach(function(b){b.disabled=b.id==='pvDone'?pvBusy:off;});
+}
+function setPvBusy(b){pvBusy=b;lockPv();}
+function destroyPvSorts(){pvSorts.forEach(function(x){try{x.destroy();}catch(e){}});pvSorts=[];}
+function initPvSorts(){
+  destroyPvSorts();
+  if(!mgr||!peopleView)return;
+  if(typeof Sortable==='undefined'){showToast('Drag unavailable — reload page','error');return;}
+  all('#peopleView .sched-pv-list').forEach(function(listEl){
+    pvSorts.push(Sortable.create(listEl,{
+      handle:'.drag-handle',
+      draggable:'.sched-pv-row',
+      animation:150,
+      disabled:pvBusy||pvLocked,
+      ghostClass:'sortable-ghost',
+      chosenClass:'sortable-chosen',
+      dragClass:'sortable-drag',
+      onEnd:function(evt){persistPeopleOrder(listEl,evt);}
+    }));
+  });
+}
+/* A write answered with exactly the one row asked for. */
+function oneRow(r,s,id){return s>=200&&s<300&&Array.isArray(r)&&r.length===1&&r[0]&&(id==null||r[0].id===id)?r[0]:null;}
+function takePerson(row){
+  for(var i=0;i<people.length;i++)if(people[i].id===row.id){people[i]=row;sortPeople();return;}
+  people.push(row);sortPeople();
+}
+/* Renumber the crew as it now stands on screen - 10, 20, 30 - and PATCH only
+   the rows whose number changed. Any failure re-reads: some PATCHes may have
+   landed, and no local guess can describe that. */
+function persistPeopleOrder(listEl,evt){
+  if(evt.oldIndex===evt.newIndex)return;
+  var crew=listEl.getAttribute('data-crew'),rows=listEl.querySelectorAll('.sched-pv-row'),changed=[];
+  for(var i=0;i<rows.length;i++){
+    var p=personById(parseInt(rows[i].getAttribute('data-id'),10));
+    if(!p||p.crew!==crew||!p.active){pvReread();return;}
+    var nv=(i+1)*10;
+    if(p.sort_order!==nv)changed.push({id:p.id,n:nv});
+  }
+  if(!changed.length)return;
+  setPvBusy(true);
+  var pending=changed.length,good=[];
+  changed.forEach(function(c){
+    api('PATCH','schedule_people','id=eq.'+c.id,{sort_order:c.n},function(r,s){
+      var row=oneRow(r,s,c.id);if(row)good.push(row);
+      if(--pending)return;
+      if(good.length!==changed.length){pvReread();return;}
+      loadSeq++;
+      good.forEach(takePerson);
+      pvBusy=false;paintPeople();render();
+      showToast('Order saved','success');
+    });
+  });
+}
+function pvReread(){
+  setPvBusy(true);
+  api('GET','schedule_people',PEOPLE_Q,null,function(r){
+    if(Array.isArray(r)){
+      loadSeq++;
+      people=r;sortPeople();pvBusy=false;paintPeople();render();
+      showToast('Couldn’t save the order. Showing what’s saved.','error');
+      return;
+    }
+    pvBusy=false;pvLocked=true;pvErrMsg='Couldn’t check what saved. Check the wifi and reload the page.';
+    paintPeople();
+  },API_TIMEOUT);
+}
+/* ── the person box: Add, Edit, Retire; and Bring back ── */
+function tidyName(s){return String(s||'').replace(/\s+/g,' ').trim();}
+function maxSort(list,crew,exceptId){var m=0;list.forEach(function(p){if(p.crew===crew&&p.id!==exceptId&&p.sort_order>m)m=p.sort_order;});return m;}
+/* Another person with this name (case ignored), active or not. */
+function nameClash(list,name,exceptId){
+  var n=name.toLowerCase();
+  for(var i=0;i<list.length;i++)if(list[i].id!==exceptId&&tidyName(list[i].name).toLowerCase()===n)return list[i];
+  return null;
+}
+function clashText(p){return p.active?p.name+' is already on the list.':p.name+' is under Left. Use Bring back.';}
+function openPerson(mode,crew,id){
+  if(!mgr||!peopleView||pvBusy||pvLocked||pv||sn)return;
+  var cur=mode==='edit'?personById(id):null;
+  if(mode==='edit'&&!cur)return;
+  pv={mode:mode,id:cur?cur.id:null,cur:cur,crew:cur?cur.crew:crew,saving:false,maybeSent:false,confirm:false,boxes:null};
+  document.getElementById('personName').value=cur?cur.name:'';
+  document.getElementById('personInfo').textContent='';
+  showErr('personErr','');
+  paintPerson();
+  document.getElementById('personModal').classList.add('show');
+}
+function paintPerson(){
+  var P=pv;if(!P)return;
+  var name=tidyName(document.getElementById('personName').value),b=P.saving;
+  document.getElementById('personTitle').textContent=P.confirm?'Retire '+P.cur.name:P.mode==='add'?'Add to '+P.crew+' crew':'Edit '+P.cur.name;
+  document.getElementById('personForm').style.display=P.confirm?'none':'';
+  document.getElementById('personConfirm').style.display=P.confirm?'':'none';
+  document.getElementById('personName').disabled=b;
+  all('#personCrew .sched-pick').forEach(function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-crew')===P.crew));x.disabled=b;});
+  var rt=document.getElementById('personRetire');rt.style.display=P.mode==='edit'?'':'none';rt.disabled=b;
+  if(P.confirm){
+    var n=P.cur.name;
+    document.getElementById('retireInfo').textContent='Retire '+n+'? '+n+' comes off new weeks and moves to Left. Nothing is deleted; Bring back undoes it.';
+    var t;
+    if(P.boxes==='loading')t='Checking '+n+'’s boxes from tomorrow on…';
+    else if(P.boxes==='fail')t='Couldn’t check '+n+'’s boxes from tomorrow on.';
+    else if(!P.boxes.length)t='No boxes from tomorrow on.';
+    else{
+      var ds=P.boxes.slice(0,7).map(function(k){var a=k.split('-'),d=new Date(+a[0],+a[1]-1,+a[2]);return DAY_SHORT[d.getDay()]+' '+md(d);}).join(', ');
+      if(P.boxes.length>7)ds+=' and '+(P.boxes.length-7)+' more';
+      t=n+' still has '+P.boxes.length+' box'+(P.boxes.length===1?'':'es')+' from tomorrow on: '+ds+'. They stay until you clear them.';
+    }
+    document.getElementById('retireBoxes').textContent=t;
+  }
+  var sv=document.getElementById('personSave');
+  sv.textContent=b?'Saving…':P.confirm?'Retire':'Save';
+  sv.disabled=b||(!P.confirm&&!name);
+  document.getElementById('personCancel').disabled=b;
+}
+function pickCrew(c){if(!pv||pv.saving||pv.confirm)return;pv.crew=c;document.getElementById('personInfo').textContent='';paintPerson();}
+function closePerson(){if(!pv||pv.saving)return;pv=null;document.getElementById('personModal').classList.remove('show');}
+function personFail(P,s,unsent){
+  P.saving=false;
+  if(s===0&&!unsent)P.maybeSent=true;
+  if(pv!==P)return;
+  showErr('personErr',s===0?'No answer. Check the wifi and try again.':'Not saved (error '+s+'). Try again.');
+  paintPerson();
+}
+function personDone(P,msg){
+  P.saving=false;
+  loadSeq++;   // a quiet reload in flight holds the old list: drop it
+  if(pv===P){pv=null;document.getElementById('personModal').classList.remove('show');}
+  paintPeople();render();showToast(msg,'success');
+}
+function savePerson(){
+  var P=pv;if(!P||P.saving)return;
+  if(P.confirm){retirePerson(P);return;}
+  var name=tidyName(document.getElementById('personName').value);
+  if(!name)return;
+  var c=nameClash(people,name,P.id);
+  if(c){document.getElementById('personInfo').textContent=clashText(c);return;}
+  document.getElementById('personInfo').textContent='';
+  if(P.mode==='add'){addPerson(P,name);return;}
+  var body={};
+  if(name!==P.cur.name)body.name=name;
+  if(P.crew!==P.cur.crew){body.crew=P.crew;body.sort_order=maxSort(people,P.crew,P.id)+10;}
+  if(!Object.keys(body).length){closePerson();return;}
+  patchPerson(P,body,'Saved');
+}
+function patchPerson(P,body,msg){
+  P.saving=true;showErr('personErr','');paintPerson();
+  api('PATCH','schedule_people','id=eq.'+P.id,body,function(r,s){
+    var row=oneRow(r,s,P.id);
+    if(!row){personFail(P,s);return;}
+    takePerson(row);personDone(P,msg);
+  });
+}
+/* An insert is not safe to repeat: read first. If an earlier try got no
+   answer and the person is now there, it landed: no second POST. */
+function addPerson(P,name){
+  P.saving=true;showErr('personErr','');paintPerson();
+  api('GET','schedule_people',PEOPLE_Q,null,function(fresh){
+    if(!Array.isArray(fresh)){personFail(P,0,true);return;}
+    if(P.maybeSent){
+      var got=fresh.filter(function(p){return p.active&&p.name===name&&p.crew===P.crew;})[0];
+      if(got){people=fresh;sortPeople();personDone(P,'Added '+name);return;}
+    }
+    var c=nameClash(fresh,name,null);
+    if(c){P.saving=false;if(pv===P){document.getElementById('personInfo').textContent=clashText(c);paintPerson();}return;}
+    var body={location:'Tempest',name:name,crew:P.crew,sort_order:maxSort(fresh,P.crew,null)+10,active:true};
+    api('POST','schedule_people',null,body,function(r,s){
+      var row=oneRow(r,s,null);
+      if(!row){personFail(P,s);return;}
+      people=fresh;takePerson(row);personDone(P,'Added '+row.name);
+    });
+  },API_TIMEOUT);
+}
+function askRetire(){
+  var P=pv;if(!P||P.saving||P.mode!=='edit')return;
+  P.confirm=true;P.boxes='loading';showErr('personErr','');document.getElementById('personInfo').textContent='';paintPerson();
+  api('GET','schedule_shifts','select=work_date,kind&person_id=eq.'+P.id+'&work_date=gte.'+keyOf(addDays(new Date(),1)),null,function(r){
+    if(pv!==P)return;
+    P.boxes=Array.isArray(r)?r.filter(function(x){return x.kind;}).map(function(x){return x.work_date;}).sort():'fail';
+    paintPerson();
+  },API_TIMEOUT);
+}
+function retirePerson(P){patchPerson(P,{active:false},'Retired '+P.cur.name);}
+function bringBack(id){
+  if(!mgr||!peopleView||pvBusy||pvLocked||pv)return;
+  var p=personById(id);if(!p||p.active)return;
+  var c=people.filter(function(x){return x.active&&x.id!==p.id&&tidyName(x.name).toLowerCase()===tidyName(p.name).toLowerCase();})[0];
+  if(c){showToast(c.name+' is already on the list.','error');return;}
+  setPvBusy(true);
+  api('PATCH','schedule_people','id=eq.'+p.id,{active:true,sort_order:maxSort(people,p.crew,p.id)+10},function(r,s){
+    var row=oneRow(r,s,p.id);
+    pvBusy=false;
+    if(!row){lockPv();showToast(s===0?'No answer. Check the wifi and try again.':'Not saved (error '+s+'). Try again.','error');return;}
+    loadSeq++;takePerson(row);paintPeople();render();showToast(row.name+' is back','success');
+  });
+}
+function pvSaving(){return pvBusy||!!(pv&&pv.saving)||!!(sn&&sn.saving);}
+
+/* ── the note box: standing notes. Remove = active false; to get one back, add it again. ── */
+var DAY_FULL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function sortedDays(a){return (a||[]).slice().sort(function(x,y){return x-y;});}
+function noteById(id){for(var i=0;i<standing.length;i++)if(standing[i].id===id)return standing[i];return null;}
+function noteClash(list,label,exceptId){
+  var l=label.toLowerCase();
+  for(var i=0;i<list.length;i++)if(list[i].id!==exceptId&&tidyNote(list[i].label).toLowerCase()===l)return list[i];
+  return null;
+}
+function openStanding(mode,id){
+  if(!mgr||!peopleView||pvBusy||pvLocked||pv||sn)return;
+  var cur=mode==='edit'?noteById(id):null;
+  if(mode==='edit'&&!cur)return;
+  sn={mode:mode,id:cur?cur.id:null,cur:cur,days:cur?sortedDays(cur.weekdays):[],saving:false,maybeSent:false,confirm:false};
+  document.getElementById('standingLabel').value=cur?cur.label:'';
+  document.getElementById('standingDays').innerHTML=DAY_AB.map(function(a,i){return '<button type="button" class="sched-pick" data-day="'+i+'" aria-label="'+DAY_FULL[i]+'" aria-pressed="false" onclick="toggleDay('+i+')">'+a+'</button>';}).join('');
+  document.getElementById('standingInfo').textContent='';
+  showErr('standingErr','');
+  paintStanding();
+  document.getElementById('standingModal').classList.add('show');
+}
+function paintStanding(){
+  var S=sn;if(!S)return;
+  var label=tidyNote(document.getElementById('standingLabel').value),b=S.saving;
+  document.getElementById('standingTitle').textContent=S.confirm?'Remove standing note':S.mode==='add'?'Add a standing note':'Edit standing note';
+  document.getElementById('standingForm').style.display=S.confirm?'none':'';
+  var cf=document.getElementById('standingConfirm');
+  cf.style.display=S.confirm?'':'none';
+  cf.textContent=S.confirm?'Remove '+S.cur.label+' from every week? To get it back, add it again.':'';
+  document.getElementById('standingLabel').disabled=b;
+  all('#standingDays .sched-pick').forEach(function(x){x.setAttribute('aria-pressed',String(S.days.indexOf(+x.getAttribute('data-day'))>=0));x.disabled=b;});
+  var rm=document.getElementById('standingRemove');rm.style.display=S.mode==='edit'?'':'none';rm.disabled=b;
+  var sv=document.getElementById('standingSave');
+  sv.textContent=b?'Saving…':S.confirm?'Remove':'Save';
+  sv.disabled=b||(!S.confirm&&(!label||!S.days.length));
+  document.getElementById('standingCancel').disabled=b;
+}
+function toggleDay(i){
+  var S=sn;if(!S||S.saving||S.confirm)return;
+  var k=S.days.indexOf(i);if(k>=0)S.days.splice(k,1);else{S.days.push(i);S.days=sortedDays(S.days);}
+  document.getElementById('standingInfo').textContent='';
+  paintStanding();
+}
+function closeStanding(){if(!sn||sn.saving)return;sn=null;document.getElementById('standingModal').classList.remove('show');}
+function standingFail(S,s,unsent){
+  S.saving=false;
+  if(s===0&&!unsent)S.maybeSent=true;
+  if(sn!==S)return;
+  showErr('standingErr',s===0?'No answer. Check the wifi and try again.':'Not saved (error '+s+'). Try again.');
+  paintStanding();
+}
+function standingDone(S,msg){
+  S.saving=false;
+  sortStanding();
+  loadSeq++;
+  if(sn===S){sn=null;document.getElementById('standingModal').classList.remove('show');}
+  paintPeople();render();showToast(msg,'success');
+}
+function takeNote(row){
+  for(var i=0;i<standing.length;i++)if(standing[i].id===row.id){standing[i]=row;return;}
+  standing.push(row);
+}
+function askRemove(){
+  var S=sn;if(!S||S.saving||S.mode!=='edit')return;
+  S.confirm=true;showErr('standingErr','');document.getElementById('standingInfo').textContent='';paintStanding();
+}
+function saveStanding(){
+  var S=sn;if(!S||S.saving)return;
+  if(S.confirm){patchNote(S,{active:false},'Removed');return;}
+  var label=tidyNote(document.getElementById('standingLabel').value);
+  if(!label||!S.days.length)return;
+  var c=noteClash(standing,label,S.id);
+  if(c){document.getElementById('standingInfo').textContent='There’s already a note called '+c.label+'.';return;}
+  document.getElementById('standingInfo').textContent='';
+  if(S.mode==='add'){addNote(S,label);return;}
+  var body={};
+  if(label!==S.cur.label)body.label=label;
+  if(sortedDays(S.cur.weekdays).join()!==S.days.join())body.weekdays=S.days.slice();
+  if(!Object.keys(body).length){closeStanding();return;}
+  patchNote(S,body,'Saved');
+}
+function patchNote(S,body,msg){
+  S.saving=true;showErr('standingErr','');paintStanding();
+  api('PATCH','schedule_standing','id=eq.'+S.id,body,function(r,s){
+    var row=oneRow(r,s,S.id);
+    if(!row){standingFail(S,s);return;}
+    if(row.active===false)standing=standing.filter(function(x){return x.id!==row.id;});
+    else takeNote(row);
+    standingDone(S,msg);
+  });
+}
+/* An insert is not safe to repeat: read first, as Add a person. */
+function addNote(S,label){
+  S.saving=true;showErr('standingErr','');paintStanding();
+  api('GET','schedule_standing','select=id,label,weekdays,sort_order&location=eq.Tempest&active=eq.true&order=sort_order.asc,id.asc',null,function(fresh){
+    if(!Array.isArray(fresh)){standingFail(S,0,true);return;}
+    if(S.maybeSent){
+      var got=fresh.filter(function(x){return x.label===label&&sortedDays(x.weekdays).join()===S.days.join();})[0];
+      if(got){standing=fresh;standingDone(S,'Added');return;}
+    }
+    var c=noteClash(fresh,label,null);
+    if(c){S.saving=false;if(sn===S){document.getElementById('standingInfo').textContent='There’s already a note called '+c.label+'.';paintStanding();}return;}
+    var mx=0;fresh.forEach(function(x){if(x.sort_order>mx)mx=x.sort_order;});
+    api('POST','schedule_standing',null,{location:'Tempest',label:label,weekdays:S.days.slice(),sort_order:mx+10,active:true},function(r,s){
+      var row=oneRow(r,s,null);
+      if(!row){standingFail(S,s);return;}
+      standing=fresh;takeNote(row);standingDone(S,'Added');
+    });
+  },API_TIMEOUT);
+}
+
 function showToast(msg,type){
   var t=document.getElementById('toast');
   t.textContent=(type==='success'?'✓ ':'⚠ ')+msg;
@@ -740,12 +1202,16 @@ document.addEventListener('visibilitychange',function(){
   if(document.hidden)return;
   todayKey=keyOf(new Date());
   paintChrome();
+  if(peopleView)return;   // the screen works from what it has; Done reloads
   loadWeek({quiet:true});
 });
 
 // ── MANAGER MODE ── (staff view only reads; the switch turns boxes and notes into buttons)
 function toggleMgr(){
-  if(mgr){mgr=false;document.getElementById('mgrSwitch').classList.remove('on');render();return;}
+  if(mgr){
+    if(peopleView){if(pvSaving()){showToast('Still saving…','error');return;}closePeople();}
+    mgr=false;document.getElementById('mgrSwitch').classList.remove('on');render();return;
+  }
   if(sessionStorage.getItem('boxkitchen_mgr')==='1'){mgr=true;document.getElementById('mgrSwitch').classList.add('on');render();return;}
   openPin();
 }
@@ -772,6 +1238,12 @@ document.getElementById('pinModal').addEventListener('click',function(e){if(e.ta
 document.getElementById('boxModal').addEventListener('click',function(e){if(e.target===this)closeBox();});
 document.getElementById('noteModal').addEventListener('click',function(e){if(e.target===this)closeNote();});
 document.getElementById('copyModal').addEventListener('click',function(e){if(e.target===this)closeCopy();});
+document.getElementById('standingModal').addEventListener('click',function(e){if(e.target===this)closeStanding();});
+document.getElementById('standingLabel').addEventListener('input',function(){document.getElementById('standingInfo').textContent='';paintStanding();});
+document.getElementById('standingLabel').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveStanding();}});
+document.getElementById('personModal').addEventListener('click',function(e){if(e.target===this)closePerson();});
+document.getElementById('personName').addEventListener('input',function(){document.getElementById('personInfo').textContent='';paintPerson();});
+document.getElementById('personName').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();savePerson();}});
 document.getElementById('boxOther').addEventListener('input',onOther);
 document.getElementById('boxOther').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveBox();}});
 document.getElementById('noteInput').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveNote();}});

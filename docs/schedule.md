@@ -39,6 +39,26 @@ replaces the spreadsheet from the first week it is used.
 | Note rows | **Trash, compost and janitors are the same every week**: set once, shown every week. **Games, parties and conventions change weekly**: typed per day. |
 | Extras | **Approved:** quick buttons for common entries; **Copy last week**; a print version for the wall; tap a name to see one person's week. **Later, as its own step:** who's on today and trash night on the home page's Today board. |
 
+## Decisions — 2026-12-30 (Slice 5, Stephen, planner window)
+
+- **Slice 5 stays "people and standing notes".** Speed is tried on real weeks first; a speed
+  slice only if those weeks show it's needed. **Download week (.xlsx) is Slice 5b**, its own ticket.
+- **People & notes is its own screen**, not a pop-up: a button beside Print week (manager
+  only); **Done** returns to the same week and view.
+- **Reorder by dragging the ⋮⋮ grip, within one crew only**; it saves on release. Day ↔ Night
+  is changed under **Edit**; the person lands at the bottom of the other crew.
+- **A name, crew or standing-note change shows in every week, past ones too.** The spreadsheet
+  is the record of old weeks; the site keeps no history.
+- **Nothing is ever deleted.** Retire = `active=false`; the person drops out of weeks where they
+  have no box, and their boxes stay until a manager clears them. **Bring back** returns them to
+  the bottom of their crew. Removing a standing note takes it off every week; add it again to
+  get it back.
+- **Add a new hire:** name and crew, bottom of the crew, empty boxes. An exact name already on
+  the list is refused; a retired one points to Bring back.
+- **The hand test uses only reversible changes on real people.** No test person or note is
+  ever added. **Add** is checked at the next real hire.
+- **Schedule's harness runs on GitHub** (`schedule guard`).
+
 ---
 
 ## Ground truth — read-only, 2026-11-02
@@ -519,6 +539,19 @@ every state is readable in black and white.
 > same blank boxes and adds the year turn. No page printed on the kitchen printer (optional).
 > **Slice 4 done.**
 
+**The switch (2026-12-30).** Stephen moved the schedule onto the page. The planner window
+entered two weeks from his spreadsheet screenshots, each checked by him first, written the way
+Copy last week writes, and read back field by field:
+- **Dec 27, 2026 – Jan 2, 2027:** 77 boxes (31 shifts, 32 OFF, 14 REQUEST); notes 12/27, 12/28,
+  12/31 and 1/1. **Tempest is closed on New Year's Day:** everyone OFF on 1/1. Two boxes Stephen
+  had saved that afternoon (Eddy V. 12/27, 12/28) were overwritten on his OK to match the sheet.
+- **Jan 3 – 9, 2027:** 77 boxes (41 shifts, 25 OFF, 11 REQUEST); notes 1/3, 1/4 and 1/7.
+- New shift words (`9:30am-early`, `9am-early`, `10am-early`, `4pm-9pm`, `10am-2pm`) are plain
+  text; the page needed no change.
+
+From Jan 10 – 16 on, weeks are made on the page with Copy last week. Retiring the spreadsheet
+is Stephen's call.
+
 ### Slice 5 — The people and the standing notes (manager)
 
 - Add a person, fix a name, move someone between crews, reorder within a crew (drag, as on
@@ -529,6 +562,51 @@ Until this slice, a new hire is added by a line of SQL Stephen runs.
 
 **Done when:** every action writes only in manager mode; the harness asserts each payload;
 a retired person disappears from new weeks and stays in past ones.
+
+> **Slice 5 as built** (branch `schedule-slice5`, from `origin/main` at `e8bca45`).
+>
+> - **Groundwork:** the page loads `vendor/sortablejs-1.15.7.min.js` (as Orders); the harness
+>   copies `vendor/` beside the page; new `.github/workflows/schedule-guard.yml` runs
+>   `check_schedule.py` on PRs and pushes touching the page, `assets/**`, `vendor/**` or the harness.
+> - **People & notes screen:** a manager-only button beside Print week (built at render time,
+>   only when the week has loaded). `body.sched-editing` hides the week and shows
+>   `#peopleView`: DAY CREW, NIGHT CREW, LEFT, STANDING NOTES. Done reloads the week quietly.
+>   Manager off closes it ("Still saving…" while a save runs); coming back to the page does no
+>   reload while it is open; print shows the sheet, never the screen.
+> - **Drag:** one Sortable per crew, no `group`; renumbers 10, 20, 30… and PATCHes only changed
+>   rows (`{sort_order:n}`). Everything locks while saving. Any failure re-reads and shows the
+>   table's order; if that read fails too, the lists stay locked and `#pvErr` says to reload.
+> - **Person box** (`#personModal`): Add re-reads first and never POSTs twice after a lost
+>   answer; Edit PATCHes only what changed (a crew move adds `sort_order` = that crew's highest,
+>   retired included, + 10); Retire reads the person's boxes from tomorrow on and sends
+>   `{active:false}`; Bring back sends `{active:true,sort_order}`. Same names refused.
+> - **Note box** (`#standingModal`): words + seven day buttons; Edit sends only what changed;
+>   Add re-reads first (same lost-answer rule); Remove sends `{active:false}` after a confirm.
+>   Day view, Week grid and paper follow.
+> - **Both new inputs are 16px, written qualified** (`.sched-person-input`, `.sched-standing-input`).
+> - The page now sorts `people` (crew, sort_order, id) after every read, so the screen's order
+>   never depends on the answer's order.
+> - **Harness:** 446 assertions, 14 scenarios (was 328 / 9). New: `people`, `peoplefail`,
+>   `add`, `edit`, `standing`; the stub takes PATCH and POST on `schedule_people` and
+>   `schedule_standing` through the write-fate queue. `ok` also asserts staff mode has no
+>   People & notes button, no screen, no drag list, and still Slice 1's four reads.
+> - **Planted bugs, each caught then removed:** a shared drag `group` (the no-shared-group
+>   check failed); skipping the already-landed check before Add (the lost-answer check failed);
+>   dropping the same-words note refusal (the refusal check failed).
+> - **Shared classes the page now uses for the first time** (for Slice 7's `used by:` banners):
+>   `.drag-handle`, `.mgr-edit-btn`, `.mgr-retire-btn`. Also reused: `.cat-header` /
+>   `.cat-label`, `.modal-err`, `.modal-btn`. **Not reused:** kitchen.css scopes
+>   `.sortable-ghost` / `-chosen` / `-drag` to `.task` and `.staff-chip`, so the page carries the
+>   same look as `.sched-pv-row.sortable-*`.
+> - **Hand test:** not yet (after the PR merges).
+
+### Slice 5b — Download week
+
+Planned after Slice 5 ships, its own ticket. A Download button that saves the shown week as an
+.xlsx, made the way Flash and Menu Builder make theirs (vendored SheetJS, loaded only when
+tapped, plain values, no formulas).
+
+**Faster filling:** planned only if Stephen's first real weeks on the page show it's needed (2026-12-30).
 
 ### Slice 6 — One person's week
 
@@ -544,6 +622,7 @@ The tile moved to Slice 3b. What's left (unless 3b's ticket already did it):
 - `BUILD_PLAN.md`: a line for this build.
 - The final shared-file check: `CLAUDE.md` page count, `assets/kitchen.css` `used by:` banners
   (no rule changes), and `python3 scripts/check_styling.py` clean.
+- kitchen.css `used by:` banners: add schedule to the sections Slice 5 reuses.
 
 ### Later — the home page's Today board *(its own step, after this ships)*
 
@@ -572,8 +651,9 @@ From `CLAUDE.md`, `docs/review-checklist.md`, and Stephen's rules for this windo
 - **The database is live. Never write test rows.** Read-only GETs are fine. Every write path is
   proved against a stubbed `api()` in `scripts/check_schedule.py`.
 - **Any new table is SQL Stephen runs.** No DDL from a session.
-- **Ask before any push, PR, merge or deploy.** Stay on branch `schedule`; never touch the
-  other windows' folders (`boxkitchen-costing`, `-inventory`, `-kits`, `-menu`).
+- **Ask before any push, PR, merge or deploy.** Each slice on its own fresh branch from
+  `origin/main`, in `~/Developer/boxkitchen-schedule`; never touch the other windows' folders
+  (`boxkitchen-costing`, `-inventory`, `-menu`, `-panorama`, `-prep`, `-flash-doordash`).
 - **Shared files last**: `index.html`, `assets/kitchen.css`, `scripts/check_styling.py`,
   `CLAUDE.md`, `BUILD_PLAN.md`. The page's own rules live in its own `<style>`.
 - **16px** for every new input, written qualified wherever it could sit in a modal.
@@ -595,6 +675,7 @@ From `CLAUDE.md`, `docs/review-checklist.md`, and Stephen's rules for this windo
 | Eight columns on a phone | Unreadable grid | Day view first; the grid scrolls with names pinned |
 | Names on a public page | Staff names are readable by anyone | Names only, as the sheet writes them; nothing else about a person is stored |
 | Other windows change `index.html` | Conflicting tiles | Tile last; update from `main` first |
+| **A reorder half-saves** | the order on screen and in the table differ | any failed PATCH re-reads and shows the table's order; if that read fails too, the lists stay locked and the page says to reload |
 
 ---
 
