@@ -598,7 +598,17 @@ a retired person disappears from new weeks and stays in past ones.
 >   `.cat-label`, `.modal-err`, `.modal-btn`. **Not reused:** kitchen.css scopes
 >   `.sortable-ghost` / `-chosen` / `-drag` to `.task` and `.staff-chip`, so the page carries the
 >   same look as `.sched-pv-row.sortable-*`.
-> - **Hand test:** not yet (after the PR merges).
+> - **Shipped 2026-12-30** as PR #215 (squash `ac7caff`); schedule guard and styling guard green.
+> - **Hand test (2026-12-31, Stephen, iPhone, live page, a quiet time):** every step passed.
+>   Drag Ismael above Isaac L. and back ("Order saved" each time); Ismael to Night crew and back
+>   to Day; rename "Ismael." and back (no zoom on the name box); "Rubidia" refused on Add;
+>   on the empty Jan 10 – 16 week, Retire Vidalio (count 77 → 70) and Bring back (70 → 77);
+>   Compost out to Mon Tue and back to Mon. **Read back afterwards (read-only):** 11 people and
+>   3 standing notes, every name, crew, order, `active` and day identical to the snapshot taken
+>   before; no new rows.
+> - **Part B, Add for real:** at the next real hire, recorded here when it happens.
+>
+> **Slice 5 done** (Part B pending).
 
 ### Slice 5b — Download week
 
