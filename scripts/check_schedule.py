@@ -1060,7 +1060,10 @@ def main():
         path = os.path.join(td, "schedule_under_test.html")
         with open(path, "w", encoding="utf-8") as f:
             f.write(page)
+        # the page links assets/kitchen.css and vendor/sortablejs relatively;
+        # without these copies every scenario runs unstyled and undraggable
         shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(td, "assets"))
+        shutil.copytree(os.path.join(ROOT, "vendor"), os.path.join(td, "vendor"))
         for scen in scens:
             res, err = run_scenario(chrome, path, scen)
             if res is None:
