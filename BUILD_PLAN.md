@@ -137,8 +137,8 @@ libraries). PR #74 also shipped the `tempest_notes.html` delete-confirmation mes
   live daily/running %, month report (daily grid + weekly summary + vendor breakdown),
   manager vendor editor, and monthly Excel export (vendored SheetJS). Manual-entry data source
   (POS integration deferred). New Supabase `flash_vendors` + `flash_days` tables. [Cost][Time]
-- **✅ B7. Menu Builder — DONE 2026-12-30 (PRs #170, #173, #192, #206, #210, #212, #214 and the
-  Slice 6 tile PR).** Live `tempest_menu_builder.html` (manager PIN), in the Admin group beside
+- **✅ B7. Menu Builder — DONE 2026-12-30 (PRs #170, #173, #192, #206, #210, #212, #214 and
+  #216).** Live `tempest_menu_builder.html` (manager PIN), in the Admin group beside
   Recipe Costing: draft dishes (Idea / Testing / Ready / Dropped) built from the price list,
   guesses for things not bought yet and house recipes (Recipe Costing's real cost once a recipe
   is complete, otherwise a typed estimate); plate cost, food cost % against a target range and a

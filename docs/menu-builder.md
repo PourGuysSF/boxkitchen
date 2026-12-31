@@ -1,6 +1,6 @@
 # Menu Builder — what a draft dish might cost (B7)
 
-Status, 2026-12-30: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's phone test done with
+Status, 2026-12-31: **Slices 0a and 1 are live** (PR #170, unlinked; Stephen's phone test done with
 his first real dish, *Squash grill cheese*). **Slice 0b shipped** (PR #173). **Slice 2 shipped** (#192,
 lines from the price list) and was **phone-checked 2026-11-23: no box zoomed**. **Slice 3 shipped**
 (#206, `344fbad`, 2026-12-09, guesses and house recipes) and was **phone-checked 2026-12-13: no box
@@ -9,10 +9,11 @@ zoomed**. **Slice 4 shipped** (#210, `18b2110`, 2026-12-29, the numbers) and was
 Excel) and was **checked 2026-12-30** (opened in Numbers and Google Sheets, numbers matched). **Slice 5
 shipped** (#214, `2653f82`, 2026-12-30, costs from Recipe Costing) and was **iPhone-checked
 2026-12-30** (Squash grill cheese unchanged, its Squash Aioli line *your estimate · Recipe Costing:
-not started*). **Slice 6 built** on branch `menu-builder-slice6` (the home-page tile — see "Slice 6
-— as built"). The page loads `recipe-math.js?v=6`, main's number (Recipe Costing Slice 6, #209); it always
-follows main's. **Next: Slice 6 merged and checked; then Slice 5b when Recipe Costing can open at one
-ingredient.**
+not started*). **Slice 6 shipped** (#216, `fd4be09`, 2026-12-31, the home-page tile — see "Slice 6
+— as built") and was **iPhone-checked 2026-12-31** (Stephen opened Menu Builder from its tile and
+built a real draft; no box zoomed). The page loads `recipe-math.js?v=6`, main's number (Recipe
+Costing Slice 6, #209); it always follows main's. **Every planned slice is done. Next: Slice 5b
+when Recipe Costing can open at one ingredient.**
 Recipe Costing's Slice 3 (`lineCost()`) merged as #187. Every row of "Decisions" is Stephen's; the
 design choices made without asking are under "Decided in planning, not asked" so they can be
 overruled. Worktree `~/Developer/boxkitchen-menu`; each slice gets its own branch from `origin/main`.
@@ -801,7 +802,8 @@ ingredient and measure; waits on Recipe Costing opening at one ingredient from a
   (tile removed, lock removed, moved to Recipes & Reference, a second link, title changed) all
   caught; guards clean (menu builder 911 assertions, 44 scenarios, 51 breaks; recipe math; styling,
   register still 75); `git merge-tree` with #211's branch: no conflict.
-- **Not yet proved:** Stephen's iPhone check after the merge.
+- **Proved after the merge** (#216, `fd4be09`), 2026-12-31: Stephen's iPhone check. He reached
+  Menu Builder from its tile and built a real draft; no box zoomed, nothing was confusing.
 
 ---
 
